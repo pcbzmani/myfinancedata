@@ -1,8 +1,33 @@
-# MyFinance — Personal Finance App
+# PanamKasu v3 — Daily Expense, Family Access & Wealth Tracker
 
-A mobile-friendly personal finance app to track income, expenses, investments, and insurance — all powered by Google Sheets as the database. No paid database or hosting required.
+> Open-source, privacy-first personal & family finance app (MIT License).  
+> Track daily expenses, visualize month-wise category spending maps, import Zerodha & bank CSVs, securely share access with your wife/family via Firebase Free Plan (with instant revoke), and analyze everything with Google AI Mode — **zero API cost**.
 
-## Features
+## What's New in v3.0
+
+- **👨‍👩‍👧 Family & Shared Access Control (`/family`)** — Powered by **Firebase Free Spark Plan** (Google & Email/Password Auth + Cloud Firestore). Grant `Editor` or `Viewer` access to your wife, partner, or accountant with per-module permissions (Transactions, Investments, Insurance, Subscriptions, Vault) and **revoke access instantly** at the database rules layer (`firestore.rules`), complete with an immutable security audit log.
+- **🪁 Zerodha & Bank CSV Importer (`/import`)** — 100% client-side CSV parser supporting **Zerodha Kite/Console Holdings**, **Zerodha Tradebook**, **Zerodha Coin Mutual Funds**, **Groww/Upstox/Angel**, and **Bank Statements (HDFC, ICICI, SBI, Axis, QNB, Generic)** with smart auto-categorization, duplicate detection, and OWASP formula-injection sanitization.
+- **🗺️ Month-Wise Category Spending Map (`/spending-map`)** — Interactive **Month × Category Heatmap Matrix**, proportional **Category Treemap**, **Stacked Monthly Trends**, Month-over-Month spike detector, and click-to-drilldown transaction inspection.
+- **✨ Google AI Mode Studio (`/ai`)** — Zero API key, unlimited free AI analysis. Bundles your live sanitized financial snapshot into 6 smart prompt presets (Health Audit, Spending Map Deep Dive, Zerodha Review, Family Budget, Tax Optimizer, Bills Audit) with 1-click **Copy & Open Google AI Mode / Gemini** and XSS-safe PDF export.
+- **🔒 Hardened Security (`SECURITY.md`)** — Zero-trust `firestore.rules`, client-side AES-256-GCM encryption helper, OWASP CSV sanitization, and strict CSP/HSTS/COOP headers in `netlify.toml`.
+
+## Firebase Spark Free Plan Setup (5 Minutes)
+
+1. Go to [console.firebase.google.com](https://console.firebase.google.com) → **Create project** (Spark Free plan — no credit card required).
+2. Enable **Authentication** → Sign-in method → enable **Google** and **Email/Password**.
+3. Enable **Cloud Firestore** → Create database (Production mode) → open the **Rules** tab, paste [`firestore.rules`](./firestore.rules), and click **Publish**.
+4. In **Project Settings → Your apps → Web (`</>`)**, copy the config keys and add them to `personal-finance-app/frontend/.env` (see `.env.example`) or Netlify Environment Variables:
+   - `VITE_FIREBASE_API_KEY`
+   - `VITE_FIREBASE_AUTH_DOMAIN`
+   - `VITE_FIREBASE_PROJECT_ID`
+   - `VITE_FIREBASE_STORAGE_BUCKET`
+   - `VITE_FIREBASE_MESSAGING_SENDER_ID`
+   - `VITE_FIREBASE_APP_ID`
+5. *(Optional)* You can also paste your Firebase config directly inside the app on the **Family Access** page to test immediately without rebuilding!
+
+---
+
+## Original PanamKasu Features (All Preserved)
 
 - **Dashboard** — Financial summary with cash flow chart and expense breakdown
 - **Transactions** — Track income and expenses by category

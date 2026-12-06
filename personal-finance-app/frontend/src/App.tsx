@@ -4,8 +4,12 @@ import Layout from './components/Layout';
 import ErrorBoundary from './components/ErrorBoundary';
 import WelcomeModal from './components/WelcomeModal';
 import { useDarkMode } from './hooks/useDarkMode';
+import { useWorkspaceStore } from './lib/workspace';
 import Dashboard from './pages/Dashboard';
 import Transactions from './pages/Transactions';
+import SpendingMap from './pages/SpendingMap';
+import ImportCenter from './pages/ImportCenter';
+import FamilyAccess from './pages/FamilyAccess';
 import Investments from './pages/Investments';
 import Insurance from './pages/Insurance';
 import Subscriptions from './pages/Subscriptions';
@@ -26,14 +30,16 @@ import {
 
 export default function App() {
   const { dark, toggle } = useDarkMode();
+  const initAuthListener = useWorkspaceStore(s => s.initAuthListener);
 
   useEffect(() => {
+    initAuthListener();
     // Re-register sync + schedule in-app reminder on load if already granted and not disabled
     if (notificationsGranted() && !isNotifDisabled()) {
       registerPeriodicSync();
       scheduleInAppReminder();
     }
-  }, []);
+  }, [initAuthListener]);
 
   return (
     <ErrorBoundary>
@@ -43,6 +49,9 @@ export default function App() {
         <Route path="/" element={<Layout dark={dark} onToggleDark={toggle} />}>
           <Route index element={<Dashboard />} />
           <Route path="transactions" element={<Transactions />} />
+          <Route path="spending-map" element={<SpendingMap />} />
+          <Route path="import" element={<ImportCenter />} />
+          <Route path="family" element={<FamilyAccess />} />
           <Route path="investments" element={<Investments />} />
           <Route path="insurance" element={<Insurance />} />
           <Route path="subscriptions" element={<Subscriptions />} />
