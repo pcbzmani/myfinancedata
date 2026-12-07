@@ -1,4 +1,21 @@
-import { idbGetRows, idbAddRow, idbDeleteRow, idbUpdateRow } from './idb';
+import {
+  collection,
+  doc,
+  getDocs,
+  setDoc,
+  deleteDoc,
+  writeBatch,
+} from 'firebase/firestore';
+import { idbGetRows, idbAddRow, idbDeleteRow, idbUpdateRow, idbExportAll } from './idb';
+import { getFirebaseDb } from './firebase';
+import {
+  FinanceModule,
+  getActiveFirebaseWorkspace,
+  canUserReadModule,
+  canUserWriteModule,
+  logAuditEvent,
+  useWorkspaceStore,
+} from './workspace';
 
 const STORAGE_KEY = 'myfinance_script_url';
 
@@ -15,9 +32,29 @@ export function setScriptUrl(url: string) {
   localStorage.setItem(STORAGE_KEY, url);
 }
 
-/** True when running in local-only mode (no Apps Script URL configured) */
+export type StorageBackend = 'firebase' | 'sheets' | 'local';
+
+export function getStorageBackend(): StorageBackend {
+  if (getActiveFirebaseWorkspace() && getFirebaseDb()) return 'firebase';
+  if (getScriptUrl()) return 'sheets';
+  return 'local';
+}
+
+/** True when running in local-only mode (neither Firebase nor Apps Script active) */
 export function isLocalMode(): boolean {
-  return !getScriptUrl();
+  return getStorageBackend() === 'local';
+}
+
+function isFinanceModule(sheet: string): sheet is FinanceModule {
+  return ['transactions', 'investments', 'insurance', 'subscriptions', 'vault'].includes(sheet);
+}
+
+function stripUndefined(obj: Record<string, any>): Record<string, any> {
+  const out: Record<string, any> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (v !== undefined) out[k] = v;
+  }
+  return out;
 }
 
 async function call(params: Record<string, string>): Promise<any> {
@@ -33,36 +70,180 @@ async function call(params: Record<string, string>): Promise<any> {
 }
 
 export async function getRows(sheet: string): Promise<any[]> {
-  if (isLocalMode()) return idbGetRows(sheet);
+  const backend = getStorageBackend();
+
+  if (backend === 'firebase') {
+    const ws = getActiveFirebaseWorkspace()!;
+    const db = getFirebaseDb()!;
+    if (isFinanceModule(sheet) && !canUserReadModule(sheet)) {
+      throw new Error(`Access denied: You don't have permission to view "${sheet}" in ${ws.name}.`);
+    }
+    const snap = await getDocs(collection(db, 'workspaces', ws.workspaceId, sheet));
+    return snap.docs.map(d => ({ id: d.id, ...d.data() }));
+  }
+
+  if (backend === 'local') return idbGetRows(sheet);
   const r = await call({ action: 'read', sheet });
   return r.data || [];
 }
 
 export async function addRow(sheet: string, data: Record<string, any>): Promise<void> {
-  if (isLocalMode()) return idbAddRow(sheet, data);
-  await call({ action: 'add', sheet, data: JSON.stringify(data) });
+  const rowId = String(data.id || crypto.randomUUID());
+  const payload: Record<string, any> = { ...data, id: rowId };
+  const backend = getStorageBackend();
+
+  if (backend === 'firebase') {
+    const ws = getActiveFirebaseWorkspace()!;
+    const db = getFirebaseDb()!;
+    if (isFinanceModule(sheet) && !canUserWriteModule(sheet)) {
+      throw new Error(`Read-only access: You cannot add items to "${sheet}" in ${ws.name}.`);
+    }
+    const actor = useWorkspaceStore.getState().user?.email?.toLowerCase() || '';
+    const now = new Date().toISOString();
+    await setDoc(
+      doc(db, 'workspaces', ws.workspaceId, sheet, rowId),
+      stripUndefined({
+        ...payload,
+        createdBy: payload.createdBy || actor,
+        updatedBy: actor,
+        updatedAt: now,
+      })
+    );
+    return;
+  }
+
+  if (backend === 'local') return idbAddRow(sheet, payload);
+  await call({ action: 'add', sheet, data: JSON.stringify(payload) });
+}
+
+/**
+ * High-speed bulk insert used by Zerodha / Bank CSV Importer & Cloud Migration.
+ * Uses Firestore writeBatch in chunks of 450 documents to stay safely within Spark limits.
+ */
+export async function addRowsBulk(sheet: string, rows: Record<string, any>[]): Promise<number> {
+  if (!rows.length) return 0;
+  const backend = getStorageBackend();
+
+  if (backend === 'firebase') {
+    const ws = getActiveFirebaseWorkspace()!;
+    const db = getFirebaseDb()!;
+    if (isFinanceModule(sheet) && !canUserWriteModule(sheet)) {
+      throw new Error(`Read-only access: You cannot import into "${sheet}" in ${ws.name}.`);
+    }
+    const actor = useWorkspaceStore.getState().user?.email?.toLowerCase() || '';
+    const now = new Date().toISOString();
+    const CHUNK = 450;
+    let written = 0;
+
+    for (let i = 0; i < rows.length; i += CHUNK) {
+      const slice = rows.slice(i, i + CHUNK);
+      const batch = writeBatch(db);
+      for (const r of slice) {
+        const id = String(r.id || crypto.randomUUID());
+        const ref = doc(db, 'workspaces', ws.workspaceId, sheet, id);
+        batch.set(
+          ref,
+          stripUndefined({
+            ...r,
+            id,
+            createdBy: r.createdBy || actor,
+            updatedBy: actor,
+            updatedAt: now,
+          })
+        );
+        written++;
+      }
+      await batch.commit();
+    }
+
+    await logAuditEvent(ws.workspaceId, 'bulk_import', `Imported ${written} record(s) into ${sheet}`);
+    return written;
+  }
+
+  let count = 0;
+  for (const r of rows) {
+    await addRow(sheet, r);
+    count++;
+  }
+  return count;
 }
 
 export async function deleteRow(sheet: string, id: string): Promise<void> {
-  if (isLocalMode()) return idbDeleteRow(sheet, id);
+  const backend = getStorageBackend();
+
+  if (backend === 'firebase') {
+    const ws = getActiveFirebaseWorkspace()!;
+    const db = getFirebaseDb()!;
+    if (isFinanceModule(sheet) && !canUserWriteModule(sheet)) {
+      throw new Error(`Read-only access: You cannot delete items from "${sheet}" in ${ws.name}.`);
+    }
+    await deleteDoc(doc(db, 'workspaces', ws.workspaceId, sheet, id));
+    return;
+  }
+
+  if (backend === 'local') return idbDeleteRow(sheet, id);
   await call({ action: 'delete', sheet, id });
 }
 
 export async function updateRow(sheet: string, id: string, data: Record<string, any>): Promise<void> {
-  if (isLocalMode()) return idbUpdateRow(sheet, id, data);
+  const backend = getStorageBackend();
+
+  if (backend === 'firebase') {
+    const ws = getActiveFirebaseWorkspace()!;
+    const db = getFirebaseDb()!;
+    if (isFinanceModule(sheet) && !canUserWriteModule(sheet)) {
+      throw new Error(`Read-only access: You cannot edit items in "${sheet}" in ${ws.name}.`);
+    }
+    const actor = useWorkspaceStore.getState().user?.email?.toLowerCase() || '';
+    await setDoc(
+      doc(db, 'workspaces', ws.workspaceId, sheet, id),
+      stripUndefined({
+        ...data,
+        id,
+        updatedBy: actor,
+        updatedAt: new Date().toISOString(),
+      }),
+      { merge: true }
+    );
+    return;
+  }
+
+  if (backend === 'local') return idbUpdateRow(sheet, id, data);
   await call({ action: 'update', sheet, id, data: JSON.stringify(data) });
 }
 
+/**
+ * Migrates all Local IndexedDB records into the currently active Firebase Cloud Workspace.
+ */
+export async function migrateLocalToFirebase(): Promise<{ migrated: number; byStore: Record<string, number> }> {
+  const ws = getActiveFirebaseWorkspace();
+  if (!ws) throw new Error('Please sign in to Firebase Cloud Sync first.');
+  const dump = await idbExportAll();
+  const byStore: Record<string, number> = {};
+  let migrated = 0;
+
+  for (const [store, rows] of Object.entries(dump)) {
+    if (!Array.isArray(rows) || rows.length === 0) continue;
+    if (isFinanceModule(store) && !canUserWriteModule(store)) continue;
+    const count = await addRowsBulk(store, rows);
+    byStore[store] = count;
+    migrated += count;
+  }
+  return { migrated, byStore };
+}
+
 export async function ping(): Promise<boolean> {
-  if (isLocalMode()) return true;
+  const backend = getStorageBackend();
+  if (backend === 'firebase' || backend === 'local') return true;
   try { await call({ action: 'ping' }); return true; }
   catch { return false; }
 }
 
 export async function getMarketRates(): Promise<Record<string, { price: number; change: number; changePct: number }>> {
-  if (isLocalMode()) {
+  const backend = getStorageBackend();
+  if (backend !== 'sheets') {
     try {
-      const r = await fetch('/api/market-rates', { signal: AbortSignal.timeout(15000) });
+      const r = await fetch(`${NETLIFY_BASE}/api/market-rates`, { signal: AbortSignal.timeout(15000) });
       if (!r.ok) return {};
       const json = await r.json();
       return json.data || {};
@@ -73,6 +254,6 @@ export async function getMarketRates(): Promise<Record<string, { price: number; 
 }
 
 export async function syncVaultPin(rawPin: string): Promise<void> {
-  if (isLocalMode()) return; // PIN already stored locally via localStorage in Vault.tsx
+  if (getStorageBackend() !== 'sheets') return;
   await call({ action: 'setVaultPin', pin: rawPin });
 }

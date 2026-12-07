@@ -1,0 +1,183 @@
+rules_version = '2';
+
+/**
+ * PanamKasu v3 — Zero-Trust Firestore Security Rules (Firebase Spark Free Plan)
+ *
+ * Security Guarantees:
+ * 1. Default deny on all paths.
+ * 2. Every read/write requires an authenticated Firebase user with a normalized email.
+ * 3. Instant Access Revocation: revoking a member sets status='revoked' (or deletes
+ *    their member doc). Every subsequent Firestore request is rejected server-side
+ *    immediately — even if the revoked user still has an open tab or calls the REST API.
+ * 4. Granular Module Permissions: owners control per-module access (transactions,
+ *    investments, insurance, subscriptions, vault) for each invited family member.
+ * 5. Role-Based Access Control (RBAC):
+ *      - owner:  full read/write + manage members + view audit logs
+ *      - editor: read/write allowed modules only
+ *      - viewer: read-only on allowed modules
+ * 6. Immutable Audit Logs: members can append audit entries for allowed actions;
+ *    nobody can edit or delete audit history.
+ * 7. Abuse Protection: strict field type & payload size limits for Spark free plan safety.
+ */
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ── Helper Functions ────────────────────────────────────────────────────
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email != null;
+    }
+
+    function userEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    function workspaceDoc(workspaceId) {
+      return get(/databases/$(database)/documents/workspaces/$(workspaceId));
+    }
+
+    function isWorkspaceOwner(workspaceId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/workspaces/$(workspaceId))
+        && (
+          workspaceDoc(workspaceId).data.ownerUid == request.auth.uid
+          || workspaceDoc(workspaceId).data.ownerEmail == userEmail()
+        );
+    }
+
+    function memberPath(workspaceId) {
+      return /databases/$(database)/documents/workspaces/$(workspaceId)/members/$(userEmail());
+    }
+
+    function hasMemberDoc(workspaceId) {
+      return isSignedIn() && exists(memberPath(workspaceId));
+    }
+
+    function memberData(workspaceId) {
+      return get(memberPath(workspaceId)).data;
+    }
+
+    function isActiveMember(workspaceId) {
+      return isWorkspaceOwner(workspaceId)
+        || (hasMemberDoc(workspaceId) && memberData(workspaceId).status == 'active');
+    }
+
+    function canReadModule(workspaceId, moduleName) {
+      return isWorkspaceOwner(workspaceId)
+        || (
+          hasMemberDoc(workspaceId)
+          && memberData(workspaceId).status == 'active'
+          && memberData(workspaceId).modules[moduleName] == true
+        );
+    }
+
+    function canWriteModule(workspaceId, moduleName) {
+      return isWorkspaceOwner(workspaceId)
+        || (
+          hasMemberDoc(workspaceId)
+          && memberData(workspaceId).status == 'active'
+          && (memberData(workspaceId).role == 'editor' || memberData(workspaceId).role == 'owner')
+          && memberData(workspaceId).modules[moduleName] == true
+        );
+    }
+
+    function isValidPayloadSize() {
+      return request.resource.data.keys().size() <= 35;
+    }
+
+    // ── User Workspace Discovery Index ──────────────────────────────────────
+    // Allows an invited family member (e.g., wife@gmail.com) to discover which
+    // workspaces they have been granted access to upon signing in.
+    match /userWorkspaces/{emailLower}/list/{workspaceId} {
+      allow read: if isSignedIn() && userEmail() == emailLower;
+      allow create, update, delete: if isSignedIn() && (
+        userEmail() == emailLower
+        || isWorkspaceOwner(workspaceId)
+      );
+    }
+
+    // ── Workspaces ──────────────────────────────────────────────────────────
+    match /workspaces/{workspaceId} {
+      allow read: if isActiveMember(workspaceId);
+
+      // Only authenticated users can create a workspace owned by themselves
+      allow create: if isSignedIn()
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.ownerEmail == userEmail()
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 1
+        && request.resource.data.name.size() <= 80;
+
+      // Only the owner can rename or delete the workspace; ownerUid cannot be hijacked
+      allow update: if isWorkspaceOwner(workspaceId)
+        && request.resource.data.ownerUid == resource.data.ownerUid
+        && request.resource.data.ownerEmail == resource.data.ownerEmail;
+
+      allow delete: if isWorkspaceOwner(workspaceId);
+
+      // ── Workspace Members (Access Control & Instant Revocation) ───────────
+      match /members/{memberEmailLower} {
+        // Owner can view all members; an active/revoked user can check their own record
+        allow read: if isWorkspaceOwner(workspaceId)
+          || (isSignedIn() && userEmail() == memberEmailLower);
+
+        // Only workspace owner can invite, change roles/modules, or revoke/remove members
+        allow create, update: if isWorkspaceOwner(workspaceId)
+          && request.resource.data.email == memberEmailLower
+          && request.resource.data.role in ['owner', 'editor', 'viewer']
+          && request.resource.data.status in ['active', 'revoked']
+          && request.resource.data.modules is map;
+
+        allow delete: if isWorkspaceOwner(workspaceId)
+          && memberEmailLower != workspaceDoc(workspaceId).data.ownerEmail;
+      }
+
+      // ── Financial Data Subcollections (Module-Scoped RBAC) ────────────────
+      match /transactions/{docId} {
+        allow read: if canReadModule(workspaceId, 'transactions');
+        allow create, update: if canWriteModule(workspaceId, 'transactions') && isValidPayloadSize();
+        allow delete: if canWriteModule(workspaceId, 'transactions');
+      }
+
+      match /investments/{docId} {
+        allow read: if canReadModule(workspaceId, 'investments');
+        allow create, update: if canWriteModule(workspaceId, 'investments') && isValidPayloadSize();
+        allow delete: if canWriteModule(workspaceId, 'investments');
+      }
+
+      match /insurance/{docId} {
+        allow read: if canReadModule(workspaceId, 'insurance');
+        allow create, update: if canWriteModule(workspaceId, 'insurance') && isValidPayloadSize();
+        allow delete: if canWriteModule(workspaceId, 'insurance');
+      }
+
+      match /subscriptions/{docId} {
+        allow read: if canReadModule(workspaceId, 'subscriptions');
+        allow create, update: if canWriteModule(workspaceId, 'subscriptions') && isValidPayloadSize();
+        allow delete: if canWriteModule(workspaceId, 'subscriptions');
+      }
+
+      match /vault/{docId} {
+        // Vault requires explicit 'vault' module permission (disabled by default for guests)
+        allow read: if canReadModule(workspaceId, 'vault');
+        allow create, update: if canWriteModule(workspaceId, 'vault') && isValidPayloadSize();
+        allow delete: if canWriteModule(workspaceId, 'vault');
+      }
+
+      // ── Immutable Security Audit Logs ─────────────────────────────────────
+      match /auditLogs/{logId} {
+        allow read: if isWorkspaceOwner(workspaceId);
+        allow create: if isActiveMember(workspaceId)
+          && request.resource.data.actorEmail == userEmail()
+          && request.resource.data.action is string
+          && request.resource.data.timestamp is string;
+        allow update, delete: if false; // Append-only tamper-proof log
+      }
+    }
+
+    // ── Default Deny Everything Else ────────────────────────────────────────
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

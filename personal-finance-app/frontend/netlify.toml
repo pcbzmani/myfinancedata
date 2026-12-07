@@ -1,11 +1,9 @@
 [functions]
   node_bundler = "esbuild"
 
-# VITE_VAPID_PUBLIC_KEY is intentionally bundled into the client (public key by design).
-# VAPID_EMAIL appears in split.html as a contact address — not a secret.
-# VITE_GOOGLE_CLIENT_ID is a public OAuth identifier, safe to bundle into frontend JS.
+# Public client identifiers intentionally bundled into frontend JS (security is enforced via Firestore Rules & OAuth origins).
 [build.environment]
-  SECRETS_SCAN_OMIT_KEYS = "VAPID_PUBLIC_KEY,VITE_VAPID_PUBLIC_KEY,VAPID_EMAIL,VITE_GOOGLE_CLIENT_ID,NTFY_ALERT_TOPIC,ADMIN_SECRET"
+  SECRETS_SCAN_OMIT_KEYS = "VAPID_PUBLIC_KEY,VITE_VAPID_PUBLIC_KEY,VAPID_EMAIL,VITE_GOOGLE_CLIENT_ID,NTFY_ALERT_TOPIC,ADMIN_SECRET,VITE_FIREBASE_API_KEY,VITE_FIREBASE_AUTH_DOMAIN,VITE_FIREBASE_PROJECT_ID,VITE_FIREBASE_STORAGE_BUCKET,VITE_FIREBASE_MESSAGING_SENDER_ID,VITE_FIREBASE_APP_ID"
 
 # SPA routing — send all requests to index.html (functions take priority)
 [[redirects]]
@@ -13,7 +11,7 @@
   to = "/index.html"
   status = 200
 
-# Security headers for all pages
+# Hardened security headers for all pages
 [[headers]]
   for = "/*"
   [headers.values]
@@ -22,6 +20,8 @@
     X-Content-Type-Options = "nosniff"
     Referrer-Policy = "strict-origin-when-cross-origin"
     Permissions-Policy = "camera=(), microphone=(), geolocation=()"
+    Cross-Origin-Opener-Policy = "same-origin-allow-popups"
+    Content-Security-Policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://apis.google.com https://accounts.google.com https://checkout.razorpay.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https://*.googleusercontent.com https://*.gstatic.com; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://script.google.com https://script.googleusercontent.com https://pcbzmani.netlify.app https://api.razorpay.com; frame-src 'self' https://*.firebaseapp.com https://accounts.google.com https://api.razorpay.com; object-src 'none'; base-uri 'self'; form-action 'self'"
 
 [[headers]]
   for = "/.well-known/assetlinks.json"

@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Outlet, NavLink } from 'react-router-dom';
+import { Outlet, NavLink, Link } from 'react-router-dom';
 import SlidingNavPill from './SlidingNavPill';
 import PageTransition from './PageTransition';
+import { useWorkspaceStore } from '../lib/workspace';
+import { getScriptUrl } from '../lib/api';
 
 function DashboardIcon() {
   return (
@@ -19,6 +21,39 @@ function CreditCardIcon() {
     <svg className="w-5 h-5 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
       <rect x="1" y="4" width="22" height="16" rx="2" />
       <line x1="1" y1="10" x2="23" y2="10" />
+    </svg>
+  );
+}
+
+function MapGridIcon() {
+  return (
+    <svg className="w-5 h-5 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="3" y="3" width="18" height="18" rx="2" />
+      <line x1="3" y1="9" x2="21" y2="9" />
+      <line x1="3" y1="15" x2="21" y2="15" />
+      <line x1="9" y1="3" x2="9" y2="21" />
+      <line x1="15" y1="3" x2="15" y2="21" />
+    </svg>
+  );
+}
+
+function UploadCsvIcon() {
+  return (
+    <svg className="w-5 h-5 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+      <polyline points="17 8 12 3 7 8" />
+      <line x1="12" y1="3" x2="12" y2="15" />
+    </svg>
+  );
+}
+
+function UsersIcon() {
+  return (
+    <svg className="w-5 h-5 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+      <circle cx="9" cy="7" r="4" />
+      <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
+      <path d="M16 3.13a4 4 0 0 1 0 7.75" />
     </svg>
   );
 }
@@ -167,16 +202,28 @@ function ChevronRightIcon() {
 const nav = [
   { to: '/', label: 'Dashboard', Icon: DashboardIcon },
   { to: '/transactions', label: 'Transactions', Icon: CreditCardIcon },
+  { to: '/spending-map', label: 'Spending Map', Icon: MapGridIcon },
+  { to: '/import', label: 'Zerodha / CSV', Icon: UploadCsvIcon },
+  { to: '/family', label: 'Family Access', Icon: UsersIcon },
   { to: '/investments', label: 'Investments', Icon: TrendingUpIcon },
   { to: '/insurance', label: 'Insurance', Icon: ShieldIcon },
   { to: '/subscriptions', label: 'Subscriptions', Icon: RefreshIcon },
   { to: '/vault', label: 'Vault', Icon: LockIcon },
   { to: '/split', label: 'Split', Icon: SplitIcon },
-  { to: '/ai', label: 'AI Report', Icon: SparkleIcon },
+  { to: '/ai', label: 'Google AI', Icon: SparkleIcon },
   { to: '/calculators', label: 'Calculators', Icon: CalculatorIcon },
   { to: '/tax', label: 'Income Tax', Icon: TaxIcon },
   { to: '/learn', label: 'Learn', Icon: BookIcon },
   { to: '/settings', label: 'Settings', Icon: CogIcon },
+];
+
+// Clean 5-item mobile bottom tab bar (all 15 pages remain in the mobile slide-out drawer)
+const mobileBottomNav = [
+  { to: '/', label: 'Home', Icon: DashboardIcon },
+  { to: '/transactions', label: 'Tracker', Icon: CreditCardIcon },
+  { to: '/spending-map', label: 'Map', Icon: MapGridIcon },
+  { to: '/investments', label: 'Invest', Icon: TrendingUpIcon },
+  { to: '/family', label: 'Family', Icon: UsersIcon },
 ];
 
 interface LayoutProps {
@@ -189,6 +236,16 @@ export default function Layout({ dark, onToggleDark }: LayoutProps) {
   const [collapsed, setCollapsed] = useState(() => {
     try { return localStorage.getItem('sidebar_collapsed') === 'true'; } catch { return false; }
   });
+
+  const { user, workspaces, activeWorkspaceId } = useWorkspaceStore();
+  const activeWs = workspaces.find(w => w.workspaceId === activeWorkspaceId) || null;
+  const hasSheets = Boolean(getScriptUrl());
+
+  const syncLabel = activeWs
+    ? `Cloud: ${activeWs.name}`
+    : hasSheets
+    ? 'Synced to Google Sheets'
+    : 'Local Device Mode';
 
   useEffect(() => {
     try { localStorage.setItem('sidebar_collapsed', String(collapsed)); } catch { /* ignore */ }
@@ -220,7 +277,7 @@ export default function Layout({ dark, onToggleDark }: LayoutProps) {
               <img src="/icon.svg" alt="PanamKasu" className="w-9 h-9 rounded-xl shadow-lg shadow-amber-200/60 flex-shrink-0" />
               <div className="min-w-0">
                 <p className="font-bold text-slate-800 dark:text-slate-100 text-sm leading-none truncate">PanamKasu</p>
-                <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5 truncate">Personal Finance</p>
+                <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5 truncate">Daily &amp; Wealth Tracker</p>
               </div>
             </div>
           )}
@@ -248,13 +305,13 @@ export default function Layout({ dark, onToggleDark }: LayoutProps) {
           <ThemeToggle showLabel={!collapsed} />
           {!collapsed && (
             <>
-              <div className="flex items-center gap-2 px-3">
-                <span className="relative flex h-2 w-2">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-60" />
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
+              <Link to="/family" className="flex items-center gap-2 px-3 py-1 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors">
+                <span className="relative flex h-2 w-2 flex-shrink-0">
+                  <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-60 ${activeWs ? 'bg-violet-400' : 'bg-emerald-400'}`} />
+                  <span className={`relative inline-flex rounded-full h-2 w-2 ${activeWs ? 'bg-violet-500' : 'bg-emerald-500'}`} />
                 </span>
-                <p className="text-xs text-slate-400 dark:text-slate-500">Synced to Google Sheets</p>
-              </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400 truncate" title={syncLabel}>{syncLabel}</p>
+              </Link>
               <div className="flex flex-wrap gap-x-3 gap-y-1 px-3 pt-1">
                 <a href="/privacy-policy.html" target="_blank" rel="noopener" className="text-xs text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-400 transition-colors">Privacy</a>
                 <a href="/refund-policy.html" target="_blank" rel="noopener" className="text-xs text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-400 transition-colors">Refunds</a>
@@ -263,12 +320,12 @@ export default function Layout({ dark, onToggleDark }: LayoutProps) {
             </>
           )}
           {collapsed && (
-            <div className="flex justify-center" title="Synced to Google Sheets">
+            <Link to="/family" className="flex justify-center" title={syncLabel}>
               <span className="relative flex h-2 w-2">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-60" />
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
+                <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-60 ${activeWs ? 'bg-violet-400' : 'bg-emerald-400'}`} />
+                <span className={`relative inline-flex rounded-full h-2 w-2 ${activeWs ? 'bg-violet-500' : 'bg-emerald-500'}`} />
               </span>
-            </div>
+            </Link>
           )}
         </div>
       </aside>
@@ -288,7 +345,7 @@ export default function Layout({ dark, onToggleDark }: LayoutProps) {
             <img src="/icon.svg" alt="PanamKasu" className="w-9 h-9 rounded-xl shadow-lg shadow-amber-200/60" />
             <div>
               <p className="font-bold text-slate-800 dark:text-slate-100 text-sm leading-none">PanamKasu</p>
-              <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">Personal Finance</p>
+              <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">Daily &amp; Wealth Tracker</p>
             </div>
           </div>
           <button onClick={() => setDrawerOpen(false)} className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1">
@@ -322,13 +379,13 @@ export default function Layout({ dark, onToggleDark }: LayoutProps) {
         <div className="mx-4 h-px bg-slate-100 dark:bg-slate-700" />
         <div className="px-4 py-4 space-y-2">
           <ThemeToggle showLabel />
-          <div className="flex items-center gap-2 px-3">
-            <span className="relative flex h-2 w-2">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-60" />
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
+          <Link to="/family" onClick={() => setDrawerOpen(false)} className="flex items-center gap-2 px-3">
+            <span className="relative flex h-2 w-2 flex-shrink-0">
+              <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-60 ${activeWs ? 'bg-violet-400' : 'bg-emerald-400'}`} />
+              <span className={`relative inline-flex rounded-full h-2 w-2 ${activeWs ? 'bg-violet-500' : 'bg-emerald-500'}`} />
             </span>
-            <p className="text-xs text-slate-400 dark:text-slate-500">Synced to Google Sheets</p>
-          </div>
+            <p className="text-xs text-slate-400 dark:text-slate-500 truncate">{syncLabel}</p>
+          </Link>
         </div>
       </aside>
 
@@ -358,16 +415,32 @@ export default function Layout({ dark, onToggleDark }: LayoutProps) {
           </button>
         </header>
 
-        {/* Page content */}
+        {/* Active Shared Workspace Banner (visible whenever viewing a shared family workspace) */}
+        {user && activeWs && !activeWs.isPersonal && (
+          <div className="bg-violet-600 text-white px-4 py-2 text-xs flex flex-wrap items-center justify-between gap-2 flex-shrink-0">
+            <div className="flex items-center gap-2">
+              <span>🤝</span>
+              <span className="font-semibold">Shared Workspace: {activeWs.name}</span>
+              <span className="px-2 py-0.5 rounded-full bg-white/20 uppercase text-[10px] font-bold">
+                {activeWs.role}{activeWs.role === 'viewer' ? ' (Read-Only)' : ''}
+              </span>
+            </div>
+            <Link to="/family" className="underline font-semibold hover:text-violet-100">
+              Switch Workspace
+            </Link>
+          </div>
+        )}
+
+        {/* Page content — keyed by activeWorkspaceId so switching workspaces reloads all views cleanly */}
         <main className="flex-1 overflow-auto pb-20 md:pb-0">
-          <div className="max-w-6xl mx-auto px-4 py-4 md:px-8 md:py-8">
+          <div key={activeWorkspaceId || 'local'} className="max-w-6xl mx-auto px-4 py-4 md:px-8 md:py-8">
             <PageTransition><Outlet /></PageTransition>
           </div>
         </main>
       </div>
 
       {/* ── Mobile Bottom Tab Bar ── */}
-      <SlidingNavPill items={nav} variant="bottom-tabs" />
+      <SlidingNavPill items={mobileBottomNav} variant="bottom-tabs" />
     </div>
   );
 }

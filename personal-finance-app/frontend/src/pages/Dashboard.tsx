@@ -340,6 +340,50 @@ export default function Dashboard() {
   return (
     <div className="space-y-6">
 
+      {/* ── Quick Power Tools Strip (v3.0) ───────────────────────────────────── */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
+        <Link
+          to="/spending-map"
+          className="flex items-center gap-2.5 p-3 rounded-2xl bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 hover:border-violet-300 dark:hover:border-violet-600 shadow-sm transition-all group"
+        >
+          <span className="w-8 h-8 rounded-xl bg-violet-100 dark:bg-violet-900/40 flex items-center justify-center text-base">🗺️</span>
+          <div className="min-w-0">
+            <p className="text-xs font-bold text-slate-800 dark:text-slate-100 group-hover:text-violet-600 dark:group-hover:text-violet-400 truncate">Spending Map</p>
+            <p className="text-[11px] text-slate-400 truncate">Month × Category</p>
+          </div>
+        </Link>
+        <Link
+          to="/import"
+          className="flex items-center gap-2.5 p-3 rounded-2xl bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 hover:border-emerald-300 dark:hover:border-emerald-600 shadow-sm transition-all group"
+        >
+          <span className="w-8 h-8 rounded-xl bg-emerald-100 dark:bg-emerald-900/40 flex items-center justify-center text-base">🪁</span>
+          <div className="min-w-0">
+            <p className="text-xs font-bold text-slate-800 dark:text-slate-100 group-hover:text-emerald-600 dark:group-hover:text-emerald-400 truncate">Zerodha / CSV</p>
+            <p className="text-[11px] text-slate-400 truncate">Bulk Import</p>
+          </div>
+        </Link>
+        <Link
+          to="/family"
+          className="flex items-center gap-2.5 p-3 rounded-2xl bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 hover:border-amber-300 dark:hover:border-amber-600 shadow-sm transition-all group"
+        >
+          <span className="w-8 h-8 rounded-xl bg-amber-100 dark:bg-amber-900/40 flex items-center justify-center text-base">👨‍👩‍👧</span>
+          <div className="min-w-0">
+            <p className="text-xs font-bold text-slate-800 dark:text-slate-100 group-hover:text-amber-600 dark:group-hover:text-amber-400 truncate">Family Access</p>
+            <p className="text-[11px] text-slate-400 truncate">Share &amp; Revoke</p>
+          </div>
+        </Link>
+        <Link
+          to="/ai"
+          className="flex items-center gap-2.5 p-3 rounded-2xl bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 hover:border-blue-300 dark:hover:border-blue-600 shadow-sm transition-all group"
+        >
+          <span className="w-8 h-8 rounded-xl bg-blue-100 dark:bg-blue-900/40 flex items-center justify-center text-base">✨</span>
+          <div className="min-w-0">
+            <p className="text-xs font-bold text-slate-800 dark:text-slate-100 group-hover:text-blue-600 dark:group-hover:text-blue-400 truncate">Google AI Mode</p>
+            <p className="text-[11px] text-slate-400 truncate">Free · No API Key</p>
+          </div>
+        </Link>
+      </div>
+
       {/* ── Market ticker ────────────────────────────────────────────────────── */}
       <MarqueeTicker rates={rates} marketLoading={marketLoading} marketTime={marketTime} />
 
