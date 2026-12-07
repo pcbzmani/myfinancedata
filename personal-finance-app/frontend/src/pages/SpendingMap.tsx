@@ -64,8 +64,8 @@ function heatCellClass(ratio: number): string {
 
 // Custom Treemap Tile
 function CustomTreemapNode(props: any) {
-  const { x, y, width, height, name, value, pct, color, onSelect } = props;
-  if (!width || !height || width < 4 || height < 4) return null;
+  const { depth, x, y, width, height, name, value, pct, color, onSelect } = props;
+  if (depth === 0 || !name || !width || !height || width < 4 || height < 4) return null;
   const showFull = width > 82 && height > 52;
   const showShort = width > 48 && height > 28;
   return (
@@ -80,21 +80,21 @@ function CustomTreemapNode(props: any) {
         height={Math.max(0, height - 4)}
         rx={10}
         fill={color || '#7c3aed'}
-        fillOpacity={0.9}
+        fillOpacity={0.92}
         stroke="#ffffff"
         strokeWidth={2}
       />
       {showFull ? (
         <>
-          <text x={x + 12} y={y + 24} fill="#ffffff" fontSize={13} fontWeight={700}>
+          <text x={x + 12} y={y + 24} fill="#ffffff" stroke="none" fontSize={13} fontWeight={700}>
             {String(name).slice(0, Math.floor((width - 20) / 8))}
           </text>
-          <text x={x + 12} y={y + 42} fill="rgba(255,255,255,0.92)" fontSize={12} fontWeight={600}>
+          <text x={x + 12} y={y + 42} fill="rgba(255,255,255,0.92)" stroke="none" fontSize={12} fontWeight={600}>
             {fmtCompact(value)} ({pct}%)
           </text>
         </>
       ) : showShort ? (
-        <text x={x + 8} y={y + 20} fill="#ffffff" fontSize={11} fontWeight={700}>
+        <text x={x + 8} y={y + 20} fill="#ffffff" stroke="none" fontSize={11} fontWeight={700}>
           {String(name).slice(0, 8)}
         </text>
       ) : null}
