@@ -20,7 +20,7 @@
     "path": "./android.keystore",
     "alias": "android"
   },
-  "appVersionCode": 15,
+  "appVersionCode": 16,
   "appVersionName": "3.0.0",
   "shortcuts": [
     {

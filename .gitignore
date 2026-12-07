@@ -29,6 +29,10 @@ dist/
 backend/.env
 frontend/.env
 personal-finance-app/frontend/.env
+keystore.properties
+*.keystore
+*.jks
+*.aab
 
 # Runtime / user data
 config.json
