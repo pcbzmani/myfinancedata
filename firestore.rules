@@ -36,6 +36,10 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/workspaces/$(workspaceId));
     }
 
+    function isOwnPersonalWorkspace(workspaceId) {
+      return isSignedIn() && workspaceId == ('ws_' + request.auth.uid);
+    }
+
     function isWorkspaceOwner(workspaceId) {
       return isSignedIn()
         && exists(/databases/$(database)/documents/workspaces/$(workspaceId))
@@ -98,7 +102,8 @@ service cloud.firestore {
 
     // ── Workspaces ──────────────────────────────────────────────────────────
     match /workspaces/{workspaceId} {
-      allow read: if isActiveMember(workspaceId);
+      // Allow owner to check existence of their personal workspace before first-time creation
+      allow read: if isOwnPersonalWorkspace(workspaceId) || isActiveMember(workspaceId);
 
       // Only authenticated users can create a workspace owned by themselves
       allow create: if isSignedIn()
