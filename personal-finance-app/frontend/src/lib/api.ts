@@ -232,6 +232,61 @@ export async function migrateLocalToFirebase(): Promise<{ migrated: number; bySt
   return { migrated, byStore };
 }
 
+/**
+ * Migrates existing PanamKasu v2 data from a Google Sheet (Apps Script Web App URL)
+ * into the currently active Firebase Cloud Workspace so shared family members can see it.
+ * Uses stable row IDs so re-running updates existing docs instead of creating duplicates.
+ */
+export async function migrateGoogleSheetsToFirebase(options?: {
+  scriptUrl?: string;
+  includeVault?: boolean;
+}): Promise<{ migrated: number; byStore: Record<string, number> }> {
+  const ws = getActiveFirebaseWorkspace();
+  if (!ws) throw new Error('Please sign in to Firebase Cloud Sync first.');
+
+  const base = (options?.scriptUrl ?? getScriptUrl()).trim();
+  if (!base) throw new Error('Please enter your Google Apps Script Web App URL (from Settings).');
+
+  // Persist URL if user pasted a new one
+  if (base !== getScriptUrl()) setScriptUrl(base);
+
+  const sheets: FinanceModule[] = options?.includeVault
+    ? ['transactions', 'investments', 'insurance', 'subscriptions', 'vault']
+    : ['transactions', 'investments', 'insurance', 'subscriptions'];
+
+  const byStore: Record<string, number> = {};
+  let migrated = 0;
+
+  for (const sheet of sheets) {
+    if (!canUserWriteModule(sheet)) continue;
+    const qs = new URLSearchParams({ action: 'read', sheet }).toString();
+    const res = await fetch(`${base}?${qs}`);
+    const text = await res.text();
+    let json: any;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      throw new Error(`Invalid response from Google Sheet for "${sheet}". Check your Apps Script Web App URL.`);
+    }
+    if (json.error) throw new Error(json.error);
+
+    const rows: any[] = Array.isArray(json.data) ? json.data : [];
+    if (rows.length === 0) continue;
+
+    // Ensure stable IDs so re-syncing from Google Sheets never duplicates records
+    const normalized = rows.map((r, idx) => ({
+      ...r,
+      id: r.id ? String(r.id) : `gs_${sheet}_${idx}_${String(r.date || r.name || '').replace(/[^a-zA-Z0-9]/g, '').slice(0, 20)}`,
+    }));
+
+    const count = await addRowsBulk(sheet, normalized);
+    byStore[sheet] = count;
+    migrated += count;
+  }
+
+  return { migrated, byStore };
+}
+
 export async function ping(): Promise<boolean> {
   const backend = getStorageBackend();
   if (backend === 'firebase' || backend === 'local') return true;

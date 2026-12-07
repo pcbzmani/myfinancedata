@@ -28,7 +28,7 @@ import {
   useWorkspaceStore,
   WorkspaceMember,
 } from '../lib/workspace';
-import { migrateLocalToFirebase } from '../lib/api';
+import { getScriptUrl, migrateGoogleSheetsToFirebase, migrateLocalToFirebase } from '../lib/api';
 import { idbTotalCount } from '../lib/idb';
 
 const EMPTY_FB_CFG: FirebaseWebConfig = {
@@ -95,6 +95,11 @@ export default function FamilyAccess() {
   // Local -> Cloud migration
   const [localCount, setLocalCount] = useState(0);
   const [migrating, setMigrating] = useState(false);
+
+  // Google Sheets -> Cloud migration
+  const [sheetUrlInput, setSheetUrlInput] = useState(() => getScriptUrl());
+  const [includeVaultInSheetSync, setIncludeVaultInSheetSync] = useState(false);
+  const [migratingSheets, setMigratingSheets] = useState(false);
 
   // Invite link copied feedback
   const [copiedInvite, setCopiedInvite] = useState(false);
@@ -306,6 +311,35 @@ export default function FamilyAccess() {
       setActionMsg({ type: 'err', text: err?.message || 'Migration failed.' });
     } finally {
       setMigrating(false);
+    }
+  };
+
+  const handleMigrateSheets = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeWs) return;
+    if (!sheetUrlInput.trim()) {
+      setActionMsg({ type: 'err', text: 'Paste your Google Apps Script Web App URL first (found in Settings → Google Sheets).' });
+      return;
+    }
+    setMigratingSheets(true);
+    setActionMsg(null);
+    try {
+      const res = await migrateGoogleSheetsToFirebase({
+        scriptUrl: sheetUrlInput.trim(),
+        includeVault: includeVaultInSheetSync,
+      });
+      const summary = Object.entries(res.byStore).map(([k, v]) => `${k}: ${v}`).join(', ');
+      setActionMsg({
+        type: 'ok',
+        text: res.migrated > 0
+          ? `Synced ${res.migrated} record(s) from Google Sheets into "${activeWs.name}"! (${summary}) Your invited family members can now view them immediately.`
+          : 'Connected to Google Sheets, but no rows were found to import.',
+      });
+      if (isOwner) await loadOwnerData(activeWs.workspaceId);
+    } catch (err: any) {
+      setActionMsg({ type: 'err', text: err?.message || 'Google Sheets migration failed.' });
+    } finally {
+      setMigratingSheets(false);
     }
   };
 
@@ -742,6 +776,49 @@ export default function FamilyAccess() {
                 {ALL_MODULES.filter(m => activeWs.modules[m.key]).map(m => m.label).join(', ') || 'None'}.
                 Switch back to your personal workspace above to invite members of your own.
               </p>
+            </div>
+          )}
+
+          {/* ── Owner: Sync Existing Google Sheet Data into Firebase Cloud ── */}
+          {activeWs && isOwner && (
+            <div className="bg-white dark:bg-slate-800 rounded-2xl border border-emerald-200 dark:border-emerald-800/60 p-5 shadow-sm space-y-3">
+              <div>
+                <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                  📊 Import Existing Google Sheet Data → Firebase Cloud
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Already tracking in Google Sheets? Pull all your Transactions, Investments, Insurance &amp; Subscriptions into this Firebase Cloud workspace so your wife &amp; family can see them right away. Safe to re-run (no duplicates).
+                </p>
+              </div>
+
+              <form onSubmit={handleMigrateSheets} className="space-y-3">
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="url"
+                    required
+                    value={sheetUrlInput}
+                    onChange={e => setSheetUrlInput(e.target.value)}
+                    placeholder="https://script.google.com/macros/s/.../exec"
+                    className="flex-1 px-3 py-2 rounded-xl text-xs font-mono border border-slate-200 dark:border-slate-600 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-400"
+                  />
+                  <button
+                    type="submit"
+                    disabled={migratingSheets}
+                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm transition-colors disabled:opacity-50 whitespace-nowrap"
+                  >
+                    {migratingSheets ? 'Importing from Sheet...' : '☁️ Sync Sheet to Cloud'}
+                  </button>
+                </div>
+                <label className="inline-flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={includeVaultInSheetSync}
+                    onChange={e => setIncludeVaultInSheetSync(e.target.checked)}
+                    className="rounded text-emerald-600"
+                  />
+                  Also import Vault passwords (keep unchecked to leave passwords only in your Sheet/device)
+                </label>
+              </form>
             </div>
           )}
 
