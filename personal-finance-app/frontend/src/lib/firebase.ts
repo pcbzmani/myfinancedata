@@ -174,6 +174,12 @@ export async function signUpWithEmail(email: string, password: string, displayNa
   return res.user;
 }
 
+export async function resendVerificationEmail(): Promise<void> {
+  const auth = getFirebaseAuth();
+  if (!auth?.currentUser) throw new Error('Please sign in first.');
+  await sendEmailVerification(auth.currentUser);
+}
+
 export async function resetPassword(email: string): Promise<void> {
   const auth = getFirebaseAuth();
   if (!auth) throw new Error('Firebase is not configured.');

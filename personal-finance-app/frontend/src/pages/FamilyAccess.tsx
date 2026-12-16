@@ -5,6 +5,7 @@ import {
   formatAuthError,
   getFirebaseConfig,
   logoutFirebase,
+  resendVerificationEmail,
   resetPassword,
   saveRuntimeFirebaseConfig,
   signInWithEmail,
@@ -642,6 +643,31 @@ export default function FamilyAccess() {
                 : 'bg-rose-50 dark:bg-rose-900/20 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
             }`}>
               {actionMsg?.text || storeError}
+            </div>
+          )}
+
+          {!user.emailVerified && (
+            <div className="bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-800 dark:text-amber-200">
+              <div>
+                <p className="font-semibold">Verify your email to access invited family workspaces</p>
+                <p className="mt-0.5 text-amber-700 dark:text-amber-300">
+                  Your personal workspace works right away, but shared workspaces require a verified email address to protect family invites.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await resendVerificationEmail();
+                    setActionMsg({ type: 'ok', text: 'Verification email sent! Check your inbox and reload once verified.' });
+                  } catch (err) {
+                    setActionMsg({ type: 'err', text: formatAuthError(err) });
+                  }
+                }}
+                className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-semibold whitespace-nowrap transition-colors"
+              >
+                Resend Verification Email
+              </button>
             </div>
           )}
 

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { getRows, getScriptUrl } from '../lib/api';
+import { getRows, getScriptUrl, NETLIFY_BASE } from '../lib/api';
 import MarqueeTicker from '../components/MarqueeTicker';
 
 // ── Market data helpers ───────────────────────────────────────────────────────
@@ -23,7 +23,7 @@ const EMPTY_RATES: Rates = {
 async function fetchRates(): Promise<Rates> {
   // Always try Netlify function first (works in both local + Sheets mode)
   try {
-    const r = await fetch('/api/market-rates', { signal: AbortSignal.timeout(15000) });
+    const r = await fetch(`${NETLIFY_BASE}/api/market-rates`, { signal: AbortSignal.timeout(15000) });
     if (r.ok) {
       const json = await r.json();
       const data = json.data || {};

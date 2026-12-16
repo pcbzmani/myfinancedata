@@ -9,27 +9,42 @@
  * at runtime over HTTPS and cannot be tricked by static-file edits.
  */
 import type { Config } from '@netlify/functions';
+import { corsPreflight, jsonResponse } from './_shared.mts';
 
 // ── The ONE place the UPI ID exists ──────────────────────────────────
 const UPI_ID   = 'pcbzmani-3@okaxis';
 const UPI_NAME = 'PanamKasu';
 // ─────────────────────────────────────────────────────────────────────
 
-const CORS = {
-  'Access-Control-Allow-Origin':  '*',
-  'Access-Control-Allow-Methods': 'GET, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type',
-  'Content-Type': 'application/json',
-  // Tell browsers not to cache — always fetch fresh from server
-  'Cache-Control': 'no-store',
-};
+const MAX_UPI_AMOUNT = 1_000_000;
+const MAX_NOTE_LEN   = 80;
 
 export default async (req: Request) => {
-  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
+  const corsOpts = {
+    methods: 'GET, OPTIONS',
+    headers: { 'Cache-Control': 'no-store' },
+  };
 
-  const url    = new URL(req.url);
-  const amount = url.searchParams.get('amount') ?? '';   // optional, e.g. "99"
-  const note   = url.searchParams.get('note')   ?? 'Donation to PanamKasu';
+  if (req.method === 'OPTIONS') return corsPreflight(req, corsOpts.methods);
+  if (req.method !== 'GET') return jsonResponse(req, { error: 'Method not allowed' }, 405, corsOpts);
+
+  const url = new URL(req.url);
+  const rawAmount = (url.searchParams.get('amount') ?? '').trim();
+  const rawNote   = url.searchParams.get('note') ?? 'Donation to PanamKasu';
+
+  let amountParam: string | undefined;
+  if (rawAmount && rawAmount !== '0') {
+    const parsed = Number(rawAmount);
+    if (!Number.isFinite(parsed) || parsed <= 0 || parsed > MAX_UPI_AMOUNT) {
+      return jsonResponse(req, { error: `Amount must be a positive number up to ₹${MAX_UPI_AMOUNT}` }, 400, corsOpts);
+    }
+    amountParam = String(Math.round(parsed * 100) / 100);
+  }
+
+  const note = rawNote
+    .replace(/[\u0000-\u001F\u007F]/g, '')
+    .trim()
+    .slice(0, MAX_NOTE_LEN) || 'Donation to PanamKasu';
 
   // Build the UPI intent URL server-side
   const params = new URLSearchParams({
@@ -37,13 +52,14 @@ export default async (req: Request) => {
     pn: UPI_NAME,
     cu: 'INR',
     tn: note,
-    ...(amount ? { am: amount } : {}),
+    ...(amountParam ? { am: amountParam } : {}),
   });
 
   const upiString = `upi://pay?${params.toString()}`;
 
-  return new Response(
-    JSON.stringify({
+  return jsonResponse(
+    req,
+    {
       upiId:     UPI_ID,
       name:      UPI_NAME,
       upiString, // used to generate QR code client-side
@@ -54,8 +70,9 @@ export default async (req: Request) => {
         paytm:   `paytmmp://pay?${params.toString()}`,
         generic: upiString,
       },
-    }),
-    { status: 200, headers: CORS }
+    },
+    200,
+    corsOpts,
   );
 };
 

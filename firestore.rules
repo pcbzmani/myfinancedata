@@ -28,6 +28,10 @@ service cloud.firestore {
       return request.auth != null && request.auth.token.email != null;
     }
 
+    function isEmailVerified() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
     function userEmail() {
       return request.auth.token.email.lower();
     }
@@ -45,7 +49,11 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/workspaces/$(workspaceId))
         && (
           workspaceDoc(workspaceId).data.ownerUid == request.auth.uid
-          || workspaceDoc(workspaceId).data.ownerEmail == userEmail()
+          || (
+            !('ownerUid' in workspaceDoc(workspaceId).data)
+            && isEmailVerified()
+            && workspaceDoc(workspaceId).data.ownerEmail == userEmail()
+          )
         );
     }
 
@@ -53,8 +61,9 @@ service cloud.firestore {
       return /databases/$(database)/documents/workspaces/$(workspaceId)/members/$(userEmail());
     }
 
+    // Invited member matching by email requires a verified email to prevent slot hijacking
     function hasMemberDoc(workspaceId) {
-      return isSignedIn() && exists(memberPath(workspaceId));
+      return isSignedIn() && isEmailVerified() && exists(memberPath(workspaceId));
     }
 
     function memberData(workspaceId) {
@@ -91,12 +100,18 @@ service cloud.firestore {
 
     // ── User Workspace Discovery Index ──────────────────────────────────────
     // Allows an invited family member (e.g., wife@gmail.com) to discover which
-    // workspaces they have been granted access to upon signing in.
+    // workspaces they have been granted access to upon signing in with a verified email.
     match /userWorkspaces/{emailLower}/list/{workspaceId} {
-      allow read: if isSignedIn() && userEmail() == emailLower;
-      allow create, update, delete: if isSignedIn() && (
-        userEmail() == emailLower
-        || isWorkspaceOwner(workspaceId)
+      allow read: if isSignedIn() && isEmailVerified() && userEmail() == emailLower;
+      allow create, update: if isSignedIn()
+        && isValidPayloadSize()
+        && (
+          isWorkspaceOwner(workspaceId)
+          || (isEmailVerified() && userEmail() == emailLower)
+        );
+      allow delete: if isSignedIn() && (
+        isWorkspaceOwner(workspaceId)
+        || (isEmailVerified() && userEmail() == emailLower)
       );
     }
 
@@ -107,6 +122,7 @@ service cloud.firestore {
 
       // Only authenticated users can create a workspace owned by themselves
       allow create: if isSignedIn()
+        && isValidPayloadSize()
         && request.resource.data.ownerUid == request.auth.uid
         && request.resource.data.ownerEmail == userEmail()
         && request.resource.data.name is string
@@ -115,19 +131,24 @@ service cloud.firestore {
 
       // Only the owner can rename or delete the workspace; ownerUid cannot be hijacked
       allow update: if isWorkspaceOwner(workspaceId)
+        && isValidPayloadSize()
         && request.resource.data.ownerUid == resource.data.ownerUid
-        && request.resource.data.ownerEmail == resource.data.ownerEmail;
+        && request.resource.data.ownerEmail == resource.data.ownerEmail
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 1
+        && request.resource.data.name.size() <= 80;
 
       allow delete: if isWorkspaceOwner(workspaceId);
 
       // ── Workspace Members (Access Control & Instant Revocation) ───────────
       match /members/{memberEmailLower} {
-        // Owner can view all members; an active/revoked user can check their own record
+        // Owner can view all members; a verified invited user can check their own record
         allow read: if isWorkspaceOwner(workspaceId)
-          || (isSignedIn() && userEmail() == memberEmailLower);
+          || (isSignedIn() && isEmailVerified() && userEmail() == memberEmailLower);
 
         // Only workspace owner can invite, change roles/modules, or revoke/remove members
         allow create, update: if isWorkspaceOwner(workspaceId)
+          && isValidPayloadSize()
           && request.resource.data.email == memberEmailLower
           && request.resource.data.role in ['owner', 'editor', 'viewer']
           && request.resource.data.status in ['active', 'revoked']
@@ -173,9 +194,17 @@ service cloud.firestore {
       match /auditLogs/{logId} {
         allow read: if isWorkspaceOwner(workspaceId);
         allow create: if isActiveMember(workspaceId)
+          && isValidPayloadSize()
           && request.resource.data.actorEmail == userEmail()
           && request.resource.data.action is string
-          && request.resource.data.timestamp is string;
+          && request.resource.data.action.size() >= 1
+          && request.resource.data.action.size() <= 100
+          && request.resource.data.timestamp is string
+          && request.resource.data.timestamp.size() <= 64
+          && (
+            !('details' in request.resource.data)
+            || (request.resource.data.details is string && request.resource.data.details.size() <= 500)
+          );
         allow update, delete: if false; // Append-only tamper-proof log
       }
     }

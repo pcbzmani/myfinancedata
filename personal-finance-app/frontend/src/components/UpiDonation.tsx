@@ -35,26 +35,59 @@ export default function UpiDonation({ variant = 'button', label = 'Donate via UP
 
   const finalAmount = custom ? parseInt(custom, 10) || 0 : amount;
 
-  // Fetch UPI info from backend whenever modal opens or amount changes
+  // Close modal on Escape key
   useEffect(() => {
     if (!open) return;
-    setLoading(true);
-    setErr('');
-    fetch(`${NETLIFY_BASE}/api/upi-info?amount=${finalAmount}&note=Donation+to+PanamKasu`)
-      .then(r => r.json())
-      .then(async (data: UpiInfo) => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeModal();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open]);
+
+  // Fetch UPI info from backend whenever modal opens or amount changes (debounced 350ms for custom input + AbortController)
+  useEffect(() => {
+    if (!open) return;
+    const controller = new AbortController();
+    const delay = custom ? 350 : 0;
+
+    const timer = window.setTimeout(async () => {
+      setLoading(true);
+      setErr('');
+      try {
+        const qs = new URLSearchParams({ note: 'Donation to PanamKasu' });
+        if (finalAmount > 0) qs.set('amount', String(finalAmount));
+        const res = await fetch(`${NETLIFY_BASE}/api/upi-info?${qs.toString()}`, {
+          signal: controller.signal,
+        });
+        if (!res.ok) throw new Error('Failed to load UPI details');
+        const data: UpiInfo = await res.json();
+        if (controller.signal.aborted) return;
         setInfo(data);
-        // Generate QR from the UPI string returned by server
         const dataUrl = await QRCode.toDataURL(data.upiString, {
           width: 220,
           margin: 2,
           color: { dark: '#1a3a5f', light: '#ffffff' },
         });
-        setQr(dataUrl);
-      })
-      .catch(() => setErr('Could not load payment details. Please try again.'))
-      .finally(() => setLoading(false));
-  }, [open, finalAmount]);
+        if (!controller.signal.aborted) {
+          setQr(dataUrl);
+        }
+      } catch (e: any) {
+        if (e?.name !== 'AbortError' && !controller.signal.aborted) {
+          setErr('Could not load payment details. Please try again.');
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
+      }
+    }, delay);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [open, finalAmount, custom]);
 
   function openModal() { setOpen(true); }
   function closeModal() { setOpen(false); setQr(''); setInfo(null); }
@@ -104,7 +137,12 @@ export default function UpiDonation({ variant = 'button', label = 'Donate via UP
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm"
           onClick={e => { if (e.target === e.currentTarget) closeModal(); }}
         >
-          <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-sm overflow-hidden">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Donate via UPI"
+            className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-sm overflow-hidden"
+          >
 
             {/* Header */}
             <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 dark:border-slate-700">
@@ -115,7 +153,11 @@ export default function UpiDonation({ variant = 'button', label = 'Donate via UP
                   <p className="text-xs text-slate-500 dark:text-slate-400">Zero fees · Instant UPI</p>
                 </div>
               </div>
-              <button onClick={closeModal} className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 transition-colors">
+              <button
+                onClick={closeModal}
+                aria-label="Close UPI donation dialog"
+                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 transition-colors"
+              >
                 <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
               </button>
             </div>

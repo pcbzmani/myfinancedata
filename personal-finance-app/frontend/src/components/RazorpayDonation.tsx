@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { NETLIFY_BASE } from '../lib/api';
 
 /* Razorpay SDK global type */
 declare global {
@@ -38,6 +39,15 @@ export default function RazorpayDonation({ variant = 'button', label = 'Support 
   function openModal() { setOpen(true); setStep('pick'); setErrMsg(''); }
   function closeModal() { setOpen(false); setStep('pick'); }
 
+  useEffect(() => {
+    if (!open || step === 'processing') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeModal();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, step]);
+
   const finalAmount = custom ? parseInt(custom, 10) || 0 : amount;
 
   async function handlePay() {
@@ -49,7 +59,7 @@ export default function RazorpayDonation({ variant = 'button', label = 'Support 
       await loadRazorpaySdk();
 
       // 1. Create order
-      const orderRes = await fetch('/api/razorpay-order', {
+      const orderRes = await fetch(`${NETLIFY_BASE}/api/razorpay-order`, {
         method:  'POST',
         headers: { 'Content-Type': 'application/json' },
         body:    JSON.stringify({ amount: finalAmount * 100, label: `Donation ₹${finalAmount}` }),
@@ -75,7 +85,7 @@ export default function RazorpayDonation({ variant = 'button', label = 'Support 
           handler: async (response: any) => {
             try {
               // 3. Verify payment
-              const verifyRes = await fetch('/api/razorpay-verify', {
+              const verifyRes = await fetch(`${NETLIFY_BASE}/api/razorpay-verify`, {
                 method:  'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body:    JSON.stringify({
@@ -151,8 +161,13 @@ export default function RazorpayDonation({ variant = 'button', label = 'Support 
 
       {/* ── Modal ── */}
       {open && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm" onClick={e => { if (e.target === e.currentTarget) closeModal(); }}>
-          <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-sm overflow-hidden">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm" onClick={e => { if (e.target === e.currentTarget && step !== 'processing') closeModal(); }}>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Support PanamKasu via Razorpay"
+            className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-sm overflow-hidden"
+          >
 
             {/* Header */}
             <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 dark:border-slate-700">
@@ -163,7 +178,11 @@ export default function RazorpayDonation({ variant = 'button', label = 'Support 
                   <p className="text-xs text-slate-500 dark:text-slate-400">Any amount helps keep the lights on</p>
                 </div>
               </div>
-              <button onClick={closeModal} className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 transition-colors">
+              <button
+                onClick={closeModal}
+                aria-label="Close Razorpay donation dialog"
+                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 transition-colors"
+              >
                 <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
               </button>
             </div>

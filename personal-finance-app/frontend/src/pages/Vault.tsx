@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { getRows, addRow, deleteRow, updateRow, syncVaultPin } from '../lib/api';
+import { encryptSecret, decryptSecret, isEncryptedSecret } from '../lib/security';
 
 /* ─── Constants ─── */
 const CATEGORIES = ['banking', 'social', 'work', 'shopping', 'entertainment', 'email', 'other'] as const;
@@ -118,7 +119,7 @@ function PinScreen({ mode, onSubmit }: { mode: 'setup' | 'enter'; onSubmit: (pin
           <p className="text-center text-xs text-slate-400 dark:text-slate-500 mt-4">
             Forgot your PIN?{' '}
             <button
-              onClick={() => { if (confirm('This will erase your saved PIN (but NOT your stored passwords). Continue?')) { localStorage.removeItem(PIN_HASH_KEY); window.location.reload(); } }}
+              onClick={() => { if (confirm('This will erase your saved PIN. Legacy unencrypted entries remain readable, but entries encrypted with your previous PIN require the original PIN to decrypt. Continue?')) { localStorage.removeItem(PIN_HASH_KEY); localStorage.removeItem(SESSION_KEY); sessionStorage.removeItem(SESSION_KEY); window.location.reload(); } }}
               className="text-violet-500 hover:underline">
               Reset PIN
             </button>
@@ -200,6 +201,7 @@ const EMPTY_NOTE = { title: '', content: '' };
 
 export default function Vault() {
   const [unlocked, setUnlocked]     = useState(false);
+  const [vaultPin, setVaultPin]     = useState('');
   const [pinMode, setPinMode]       = useState<'setup' | 'enter'>('enter');
   const [items, setItems]           = useState<any[]>([]);
   const [loading, setLoading]       = useState(true);
@@ -221,19 +223,22 @@ export default function Vault() {
   const [editNoteId, setEditNoteId] = useState<string | null>(null);
   const noteFormRef = useRef<HTMLDivElement>(null);
 
-  /* Check session on mount — 12h localStorage-based session */
+  /* Check session on mount — up to 12h sessionStorage-backed session (passphrase never persisted to localStorage) */
   useEffect(() => {
+    // Clean up any legacy localStorage session timestamp
+    try { localStorage.removeItem(SESSION_KEY); } catch { /* ignore */ }
     const pinHash = localStorage.getItem(PIN_HASH_KEY);
     if (!pinHash) {
       setPinMode('setup');
     } else {
       try {
-        const raw = localStorage.getItem(SESSION_KEY);
+        const raw = sessionStorage.getItem(SESSION_KEY);
         if (raw) {
-          const { ts } = JSON.parse(raw);
-          if (Date.now() - ts < SESSION_TTL) {
+          const { ts, key } = JSON.parse(raw);
+          if (typeof key === 'string' && key.length >= 4 && Date.now() - ts < SESSION_TTL) {
+            setVaultPin(key);
             setUnlocked(true);
-            loadItems();
+            loadItems(key);
             return;
           }
         }
@@ -242,21 +247,47 @@ export default function Vault() {
     }
   }, []);
 
+  async function safeDecryptField(value: unknown, passphrase: string): Promise<string> {
+    if (typeof value !== 'string' || !value) return '';
+    if (!isEncryptedSecret(value)) return value; // backward-compatible plaintext read fallback
+    try {
+      return await decryptSecret(value, passphrase);
+    } catch {
+      return '[Encrypted — wrong PIN]';
+    }
+  }
+
+  async function decryptRow(row: any, passphrase: string): Promise<any> {
+    if (row.type === 'note') {
+      return {
+        ...row,
+        content: await safeDecryptField(row.content, passphrase),
+      };
+    }
+    return {
+      ...row,
+      password: await safeDecryptField(row.password, passphrase),
+      notes: await safeDecryptField(row.notes, passphrase),
+    };
+  }
+
   async function handlePinSubmit(pin: string) {
     const hash = await hashPin(pin);
     if (pinMode === 'setup') {
       localStorage.setItem(PIN_HASH_KEY, hash);
-      localStorage.setItem(SESSION_KEY, JSON.stringify({ ts: Date.now() }));
+      try { sessionStorage.setItem(SESSION_KEY, JSON.stringify({ ts: Date.now(), key: pin })); } catch { /* ignore */ }
+      setVaultPin(pin);
       // Sync PIN hash to Apps Script + protect the vault sheet in Google Sheets
       syncVaultPin(pin).catch(() => {}); // best-effort; silently ignores if not configured
       setUnlocked(true);
-      loadItems();
+      loadItems(pin);
     } else {
       const stored = localStorage.getItem(PIN_HASH_KEY);
       if (hash === stored) {
-        localStorage.setItem(SESSION_KEY, JSON.stringify({ ts: Date.now() }));
+        try { sessionStorage.setItem(SESSION_KEY, JSON.stringify({ ts: Date.now(), key: pin })); } catch { /* ignore */ }
+        setVaultPin(pin);
         setUnlocked(true);
-        loadItems();
+        loadItems(pin);
       } else {
         alert('Incorrect PIN. Please try again.');
       }
@@ -264,17 +295,23 @@ export default function Vault() {
   }
 
   function handleLock() {
-    localStorage.removeItem(SESSION_KEY);
+    try {
+      localStorage.removeItem(SESSION_KEY);
+      sessionStorage.removeItem(SESSION_KEY);
+    } catch { /* ignore */ }
+    setVaultPin('');
     setUnlocked(false);
     setItems([]);
     setRevealed(new Set());
     setPinMode('enter');
   }
 
-  async function loadItems() {
+  async function loadItems(passphrase: string = vaultPin) {
     setLoading(true);
     try {
-      setItems(await getRows('vault'));
+      const rawRows = await getRows('vault');
+      const decrypted = await Promise.all(rawRows.map(r => decryptRow(r, passphrase)));
+      setItems(decrypted);
       setError('');
     } catch (e: any) {
       setError(e.message);
@@ -288,9 +325,12 @@ export default function Vault() {
     if (!noteForm.title.trim()) { setError('Note title is required.'); return; }
     setSaving(true);
     try {
-      const row = { id: crypto.randomUUID(), type: 'note', title: noteForm.title.trim(), content: noteForm.content, createdAt: new Date().toISOString() };
-      await addRow('vault', row);
-      setItems(prev => [row, ...prev]);
+      const id = crypto.randomUUID();
+      const createdAt = new Date().toISOString();
+      const encryptedContent = noteForm.content ? await encryptSecret(noteForm.content, vaultPin) : '';
+      await addRow('vault', { id, type: 'note', title: noteForm.title.trim(), content: encryptedContent, createdAt });
+      const displayRow = { id, type: 'note', title: noteForm.title.trim(), content: noteForm.content, createdAt };
+      setItems(prev => [displayRow, ...prev]);
       setNoteForm(EMPTY_NOTE);
       setShowNoteForm(false);
       setError('');
@@ -303,9 +343,10 @@ export default function Vault() {
     if (!noteForm.title.trim() || !editNoteId) return;
     setSaving(true);
     try {
-      const updates = { title: noteForm.title.trim(), content: noteForm.content };
-      await updateRow('vault', editNoteId, updates);
-      setItems(prev => prev.map(i => i.id === editNoteId ? { ...i, ...updates } : i));
+      const encryptedContent = noteForm.content ? await encryptSecret(noteForm.content, vaultPin) : '';
+      await updateRow('vault', editNoteId, { title: noteForm.title.trim(), content: encryptedContent });
+      const displayUpdates = { title: noteForm.title.trim(), content: noteForm.content };
+      setItems(prev => prev.map(i => i.id === editNoteId ? { ...i, ...displayUpdates } : i));
       setEditNoteId(null);
       setNoteForm(EMPTY_NOTE);
       setShowNoteForm(false);
@@ -325,19 +366,26 @@ export default function Vault() {
     if (!form.siteName.trim() || !form.password) { setError('Site name and password are required.'); return; }
     setSaving(true);
     try {
-      const row = {
-        id: crypto.randomUUID(),
+      const id = crypto.randomUUID();
+      const createdAt = new Date().toISOString();
+      const [encPassword, encNotes] = await Promise.all([
+        encryptSecret(form.password, vaultPin),
+        form.notes ? encryptSecret(form.notes, vaultPin) : Promise.resolve(''),
+      ]);
+      const storedRow = {
+        id,
         siteName: form.siteName.trim(),
         siteUrl: form.siteUrl,
         category: form.category,
         username: form.username,
         email: form.email,
-        password: form.password,
-        notes: form.notes,
-        createdAt: new Date().toISOString(),
+        password: encPassword,
+        notes: encNotes,
+        createdAt,
       };
-      await addRow('vault', row);
-      setItems(prev => [row, ...prev]);
+      await addRow('vault', storedRow);
+      const displayRow = { ...storedRow, password: form.password, notes: form.notes };
+      setItems(prev => [displayRow, ...prev]);
       setForm(EMPTY_FORM);
       setShowForm(false);
       setError('');
@@ -386,9 +434,14 @@ export default function Vault() {
     if (!form.siteName.trim() || !form.password) { setError('Site name and password are required.'); return; }
     setSaving(true);
     try {
-      const updates = { siteName: form.siteName.trim(), siteUrl: form.siteUrl, category: form.category, username: form.username, email: form.email, password: form.password, notes: form.notes };
-      await updateRow('vault', editId!, updates);
-      setItems(prev => prev.map(i => i.id === editId ? { ...i, ...updates } : i));
+      const [encPassword, encNotes] = await Promise.all([
+        encryptSecret(form.password, vaultPin),
+        form.notes ? encryptSecret(form.notes, vaultPin) : Promise.resolve(''),
+      ]);
+      const storedUpdates = { siteName: form.siteName.trim(), siteUrl: form.siteUrl, category: form.category, username: form.username, email: form.email, password: encPassword, notes: encNotes };
+      await updateRow('vault', editId!, storedUpdates);
+      const displayUpdates = { ...storedUpdates, password: form.password, notes: form.notes };
+      setItems(prev => prev.map(i => i.id === editId ? { ...i, ...displayUpdates } : i));
       setEditId(null);
       setForm(EMPTY_FORM);
       setShowForm(false);
@@ -809,7 +862,7 @@ export default function Vault() {
         <svg className="w-4 h-4 mt-0.5 flex-shrink-0 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
           <circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12" y2="12" /><line x1="12" y1="16" x2="12.01" y2="16" />
         </svg>
-        <span>Passwords are stored in your own private Google Sheet (not visible to anyone else). Session stays unlocked for 12 hours. PIN is never transmitted — only stored locally as a SHA-256 hash.</span>
+        <span>Passwords and secure notes are encrypted client-side with AES-256-GCM (PBKDF2-SHA256) using your Vault PIN before storage. Legacy plaintext entries remain readable automatically.</span>
       </div>
 
       </> }

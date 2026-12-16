@@ -251,6 +251,15 @@ export default function Layout({ dark, onToggleDark }: LayoutProps) {
     try { localStorage.setItem('sidebar_collapsed', String(collapsed)); } catch { /* ignore */ }
   }, [collapsed]);
 
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setDrawerOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [drawerOpen]);
+
   const activeClass = 'bg-gradient-to-r from-violet-600 to-violet-500 text-white shadow-md shadow-amber-200/60/50';
   const inactiveClass = 'text-slate-500 dark:text-slate-400 hover:bg-violet-50 dark:hover:bg-violet-900/30 hover:text-violet-700 dark:hover:text-violet-400';
 
@@ -287,6 +296,7 @@ export default function Layout({ dark, onToggleDark }: LayoutProps) {
           <button
             onClick={() => setCollapsed(c => !c)}
             className={`flex-shrink-0 p-1.5 rounded-lg text-slate-400 hover:text-violet-600 hover:bg-violet-50 dark:hover:bg-violet-900/30 dark:hover:text-violet-400 transition-colors ${collapsed ? 'mt-3' : ''}`}
+            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           >
             {collapsed ? <ChevronRightIcon /> : <ChevronLeftIcon />}
@@ -317,6 +327,16 @@ export default function Layout({ dark, onToggleDark }: LayoutProps) {
                 <a href="/refund-policy.html" target="_blank" rel="noopener" className="text-xs text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-400 transition-colors">Refunds</a>
                 <a href="mailto:pcbzmani@gmail.com" className="text-xs text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-400 transition-colors">Contact</a>
               </div>
+              <div className="px-3 pt-1">
+                <a
+                  href="https://manikandanmuthiah.com/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[11px] text-slate-400 dark:text-slate-500 hover:text-violet-600 dark:hover:text-violet-400 transition-colors"
+                >
+                  Built by Manikandan Muthiah
+                </a>
+              </div>
             </>
           )}
           {collapsed && (
@@ -339,7 +359,13 @@ export default function Layout({ dark, onToggleDark }: LayoutProps) {
       )}
 
       {/* ── Mobile Drawer ── */}
-      <aside className={`fixed inset-y-0 left-0 z-50 w-64 bg-white dark:bg-slate-800 border-r border-slate-100 dark:border-slate-700 flex flex-col transform transition-transform duration-200 md:hidden ${drawerOpen ? 'translate-x-0' : '-translate-x-full'}`}>
+      <aside
+        role="dialog"
+        aria-modal={drawerOpen}
+        aria-label="Mobile navigation"
+        aria-hidden={!drawerOpen}
+        className={`fixed inset-y-0 left-0 z-50 w-64 bg-white dark:bg-slate-800 border-r border-slate-100 dark:border-slate-700 flex flex-col transform transition-transform duration-200 md:hidden ${drawerOpen ? 'translate-x-0' : '-translate-x-full'}`}
+      >
         <div className="px-5 pt-6 pb-5 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <img src="/icon.svg" alt="PanamKasu" className="w-9 h-9 rounded-xl shadow-lg shadow-amber-200/60" />
@@ -348,7 +374,11 @@ export default function Layout({ dark, onToggleDark }: LayoutProps) {
               <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">Daily &amp; Wealth Tracker</p>
             </div>
           </div>
-          <button onClick={() => setDrawerOpen(false)} className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1">
+          <button
+            onClick={() => setDrawerOpen(false)}
+            aria-label="Close navigation menu"
+            className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1"
+          >
             <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
             </svg>
@@ -386,6 +416,16 @@ export default function Layout({ dark, onToggleDark }: LayoutProps) {
             </span>
             <p className="text-xs text-slate-400 dark:text-slate-500 truncate">{syncLabel}</p>
           </Link>
+          <div className="px-3 pt-1">
+            <a
+              href="https://manikandanmuthiah.com/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-[11px] text-slate-400 dark:text-slate-500 hover:text-violet-600 dark:hover:text-violet-400 transition-colors"
+            >
+              Built by Manikandan Muthiah
+            </a>
+          </div>
         </div>
       </aside>
 

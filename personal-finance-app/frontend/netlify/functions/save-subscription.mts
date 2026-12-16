@@ -1,24 +1,71 @@
 import { neon } from '@netlify/neon';
 import type { Config } from '@netlify/functions';
+import { corsPreflight, jsonResponse } from './_shared.mts';
+
+const MAX_ENDPOINT_LEN = 2048;
+const MAX_P256DH_LEN   = 256;
+const MAX_AUTH_LEN     = 128;
+
+const TRUSTED_EXACT_HOSTS = new Set([
+  'fcm.googleapis.com',
+  'updates.push.services.mozilla.com',
+  'web.push.apple.com',
+]);
+
+const TRUSTED_HOST_SUFFIXES = [
+  '.googleapis.com',
+  '.push.services.mozilla.com',
+  '.notify.windows.com',
+  '.push.apple.com',
+];
+
+function isTrustedPushEndpoint(raw: string): boolean {
+  if (raw.length === 0 || raw.length > MAX_ENDPOINT_LEN) return false;
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password) {
+    return false;
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (TRUSTED_EXACT_HOSTS.has(host)) return true;
+  return TRUSTED_HOST_SUFFIXES.some(suffix => host.endsWith(suffix));
+}
 
 export default async (req: Request) => {
   if (req.method === 'OPTIONS') {
-    return new Response(null, { status: 204, headers: cors() });
+    return corsPreflight(req, 'POST, OPTIONS');
   }
   if (req.method !== 'POST') {
-    return new Response('Method not allowed', { status: 405, headers: cors() });
+    return jsonResponse(req, { error: 'Method not allowed' }, 405);
+  }
+
+  let subscription: any;
+  try {
+    subscription = await req.json();
+  } catch {
+    return jsonResponse(req, { error: 'Invalid JSON body' }, 400);
+  }
+
+  const endpoint = typeof subscription?.endpoint === 'string' ? subscription.endpoint.trim() : '';
+  const p256dh   = typeof subscription?.keys?.p256dh === 'string' ? subscription.keys.p256dh.trim() : '';
+  const auth     = typeof subscription?.keys?.auth === 'string' ? subscription.keys.auth.trim() : '';
+
+  if (
+    !endpoint ||
+    !p256dh ||
+    !auth ||
+    p256dh.length > MAX_P256DH_LEN ||
+    auth.length > MAX_AUTH_LEN ||
+    !isTrustedPushEndpoint(endpoint)
+  ) {
+    return jsonResponse(req, { error: 'Invalid push subscription' }, 400);
   }
 
   try {
-    const subscription = await req.json();
-    const endpoint = subscription?.endpoint;
-    const p256dh   = subscription?.keys?.p256dh;
-    const auth     = subscription?.keys?.auth;
-
-    if (!endpoint || !p256dh || !auth) {
-      return new Response('Invalid subscription', { status: 400, headers: cors() });
-    }
-
     const sql = neon();
     await sql`
       INSERT INTO push_subscriptions (endpoint, p256dh, auth)
@@ -27,22 +74,12 @@ export default async (req: Request) => {
       DO UPDATE SET p256dh = ${p256dh}, auth = ${auth}, is_active = true
     `;
 
-    return new Response(JSON.stringify({ ok: true }), {
-      status: 200,
-      headers: { 'Content-Type': 'application/json', ...cors() },
-    });
+    return jsonResponse(req, { ok: true }, 200);
   } catch (err) {
     console.error('save-subscription error:', err);
-    return new Response('Internal error', { status: 500, headers: cors() });
+    return jsonResponse(req, { error: 'Internal error' }, 500);
   }
 };
-
-function cors() {
-  return {
-    'Access-Control-Allow-Origin':  '*',
-    'Access-Control-Allow-Headers': 'Content-Type',
-  };
-}
 
 export const config: Config = {
   path: '/api/push/subscribe',

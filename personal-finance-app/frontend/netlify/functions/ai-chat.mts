@@ -1,19 +1,14 @@
 import type { Config } from '@netlify/functions';
 import { getStore } from '@netlify/blobs';
 import { neon } from '@netlify/neon';
+import { corsPreflight, getClientIp, hashIp, jsonResponse } from './_shared.mts';
 
 const ANTHROPIC_API_KEY = process.env.ANTHROPIC_API_KEY ?? '';
 const ALERT_TOPIC       = process.env.NTFY_ALERT_TOPIC ?? '';
 
-const ALLOWED_ORIGIN = process.env.URL ?? 'https://panamkasu.netlify.app';
-const MAX_MESSAGE_LEN = 4000;
-
-const CORS = {
-  'Access-Control-Allow-Origin':  ALLOWED_ORIGIN,
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type',
-  'Content-Type': 'application/json',
-};
+const MAX_MESSAGE_LEN   = 4000;
+const FREE_DAILY_LIMIT  = 2;
+const CLEANUP_PROBABILITY = 0.05; // ~5% of requests prune stale rate-limit rows
 
 // ── Finance-only system prompt (server-enforced, not client-overridable) ──────
 const FINANCE_SYSTEM_PROMPT = `You are PanamKasu AI — a dedicated personal finance assistant built exclusively for the PanamKasu app (panamkasu.netlify.app).
@@ -39,10 +34,6 @@ Never use web search or real-time data for non-finance topics.
 Never guarantee investment returns — always note that past performance does not guarantee future results.
 Keep answers practical, concise, and focused on the Indian financial context where applicable.`;
 
-function json(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), { status, headers: CORS });
-}
-
 /** Track monthly token usage in Netlify Blobs */
 async function trackUsage(inputTokens: number, outputTokens: number) {
   try {
@@ -63,7 +54,7 @@ async function trackUsage(inputTokens: number, outputTokens: number) {
 async function sendCreditAlert(message: string) {
   if (!ALERT_TOPIC) return;
   try {
-    await fetch(`https://ntfy.sh/${ALERT_TOPIC}`, {
+    await fetch(`https://ntfy.sh/${encodeURIComponent(ALERT_TOPIC)}`, {
       method: 'POST',
       body:   message,
       headers: {
@@ -71,6 +62,7 @@ async function sendCreditAlert(message: string) {
         Priority: 'urgent',
         Tags:     'warning,money_with_wings',
       },
+      signal: AbortSignal.timeout(5000),
     });
   } catch { /* non-fatal */ }
 }
@@ -88,19 +80,10 @@ async function flagCreditAlert(errorMessage: string) {
   } catch { /* non-fatal */ }
 }
 
-const FREE_DAILY_LIMIT = 2;
-
-async function hashIP(ip: string): Promise<string> {
-  const data = new TextEncoder().encode(ip + (process.env.IP_SALT ?? 'panamkasu-salt'));
-  const buf = await crypto.subtle.digest('SHA-256', data);
-  return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
-}
-
 /** IP-based rate limiting — 2 free AI calls per day per IP, stored in Netlify DB */
 async function checkRateLimit(req: Request): Promise<{ allowed: boolean; used: number; remaining: number }> {
   try {
-    const rawIp = req.headers.get('x-nf-client-connection-ip') || req.headers.get('x-forwarded-for') || 'unknown';
-    const ipHash = await hashIP(rawIp);
+    const ipHash = hashIp(getClientIp(req));
     const sql = neon();
 
     // Atomic upsert: insert or increment. Returns the new count.
@@ -113,8 +96,10 @@ async function checkRateLimit(req: Request): Promise<{ allowed: boolean; used: n
     `;
     const used = rows[0]?.count ?? 1;
 
-    // Clean up rows older than 7 days — fire and forget
-    sql`DELETE FROM ai_rate_limits WHERE request_date < CURRENT_DATE - INTERVAL '7 days'`.catch(() => {});
+    // Periodically clean up rows older than 7 days (avoid DELETE on every request)
+    if (Math.random() < CLEANUP_PROBABILITY) {
+      sql`DELETE FROM ai_rate_limits WHERE request_date < CURRENT_DATE - INTERVAL '7 days'`.catch(() => {});
+    }
 
     if (used > FREE_DAILY_LIMIT) {
       return { allowed: false, used, remaining: 0 };
@@ -129,40 +114,45 @@ async function checkRateLimit(req: Request): Promise<{ allowed: boolean; used: n
 export default async (req: Request) => {
   // Preflight
   if (req.method === 'OPTIONS') {
-    return new Response(null, { status: 204, headers: CORS });
+    return corsPreflight(req, 'POST, OPTIONS');
   }
   if (req.method !== 'POST') {
-    return json({ error: 'Method not allowed' }, 405);
+    return jsonResponse(req, { error: 'Method not allowed' }, 405);
+  }
+
+  // Validate service configuration & input BEFORE consuming rate-limit quota
+  if (!ANTHROPIC_API_KEY) {
+    return jsonResponse(req, { error: 'AI service not configured on server' }, 503);
   }
 
   let body: any;
   try {
     body = await req.json();
   } catch {
-    return json({ error: 'Invalid request body' }, 400);
+    return jsonResponse(req, { error: 'Invalid request body' }, 400);
   }
 
   // Note: systemPrompt from client is intentionally ignored — server enforces finance-only prompt
-  const { message } = body;
+  const { message } = body ?? {};
+  if (!message || typeof message !== 'string' || !message.trim()) {
+    return jsonResponse(req, { error: 'message is required' }, 400);
+  }
+  if (message.length > MAX_MESSAGE_LEN) {
+    return jsonResponse(req, { error: `Message too long (max ${MAX_MESSAGE_LEN} chars)` }, 400);
+  }
 
   // --- Free tier: IP-based rate limiting (2 calls/day) ---
   const rateCheck = await checkRateLimit(req);
   if (!rateCheck.allowed) {
-    return json({
-      error: 'Daily limit reached',
-      detail: `You've used your 2 free AI requests for today. Resets at midnight. Support PanamKasu with a donation to continue using AI features.`,
-      limitExceeded: true,
-    }, 429);
-  }
-
-  if (!ANTHROPIC_API_KEY) {
-    return json({ error: 'AI service not configured on server' }, 503);
-  }
-  if (!message || typeof message !== 'string') {
-    return json({ error: 'message is required' }, 400);
-  }
-  if (message.length > MAX_MESSAGE_LEN) {
-    return json({ error: `Message too long (max ${MAX_MESSAGE_LEN} chars)` }, 400);
+    return jsonResponse(
+      req,
+      {
+        error: 'Daily limit reached',
+        detail: `You've used your 2 free AI requests for today. Resets at midnight. Support PanamKasu with a donation to continue using AI features.`,
+        limitExceeded: true,
+      },
+      429,
+    );
   }
 
   // --- Call Anthropic ---
@@ -170,15 +160,16 @@ export default async (req: Request) => {
     const res = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: {
-        'Content-Type':         'application/json',
-        'x-api-key':            ANTHROPIC_API_KEY,
-        'anthropic-version':    '2023-06-01',
+        'Content-Type':      'application/json',
+        'x-api-key':         ANTHROPIC_API_KEY,
+        'anthropic-version': '2023-06-01',
       },
+      signal: AbortSignal.timeout(30000),
       body: JSON.stringify({
         model:      'claude-haiku-4-5-20251001',
         max_tokens: 2048,
         system:     FINANCE_SYSTEM_PROMPT,
-        messages:   [{ role: 'user', content: message }],
+        messages:   [{ role: 'user', content: message.trim() }],
       }),
     });
 
@@ -188,21 +179,24 @@ export default async (req: Request) => {
     if (!res.ok) {
       const errMsg = data?.error?.message ?? 'Anthropic API error';
       const errType = data?.error?.type ?? '';
-      // Credit exhausted: 402, or "credit_balance_too_low" type, or 529 overloaded
       if (res.status === 402 || errType.includes('credit') || errType.includes('billing')) {
         await flagCreditAlert(`Credits depleted (${res.status}): ${errMsg}`);
-        return json({ error: 'AI service temporarily unavailable — credits depleted. The app owner has been notified.' }, 503);
+        return jsonResponse(
+          req,
+          { error: 'AI service temporarily unavailable — credits depleted. The app owner has been notified.' },
+          503,
+        );
       }
-      return json({ error: errMsg }, 502);
+      return jsonResponse(req, { error: errMsg }, 502);
     }
 
     // Track successful token usage
     const usage = data.usage ?? {};
     await trackUsage(usage.input_tokens ?? 0, usage.output_tokens ?? 0);
 
-    return json({ text: data.content?.[0]?.text ?? '', remaining: rateCheck.remaining });
+    return jsonResponse(req, { text: data.content?.[0]?.text ?? '', remaining: rateCheck.remaining });
   } catch (err: any) {
-    return json({ error: err.message ?? 'Internal error' }, 500);
+    return jsonResponse(req, { error: err?.message ?? 'Internal error' }, 500);
   }
 };
 

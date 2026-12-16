@@ -1,4 +1,5 @@
 import type { Config } from '@netlify/functions';
+import { corsPreflight, jsonResponse } from './_shared.mts';
 
 /**
  * Yahoo Finance requires a session cookie + crumb for server-side requests.
@@ -23,6 +24,24 @@ interface Quote { price: number; change: number; changePct: number; }
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36';
 
+function extractCookies(headers: Headers): string {
+  const getSetCookie = (headers as Headers & { getSetCookie?: () => string[] }).getSetCookie;
+  let rawList: string[] = [];
+  if (typeof getSetCookie === 'function') {
+    rawList = getSetCookie.call(headers);
+  } else {
+    const header = headers.get('set-cookie');
+    if (header) {
+      // Split only on comma boundaries that start a new cookie name=value (not inside Expires dates)
+      rawList = header.split(/,(?=\s*[^;=,\s]+=)/);
+    }
+  }
+  return rawList
+    .map(c => c.split(';')[0]?.trim())
+    .filter((pair): pair is string => Boolean(pair && pair.includes('=')))
+    .join('; ');
+}
+
 async function getCookieAndCrumb(): Promise<{ cookie: string; crumb: string } | null> {
   try {
     // Step 1: get session cookie
@@ -31,14 +50,7 @@ async function getCookieAndCrumb(): Promise<{ cookie: string; crumb: string } | 
       redirect: 'follow',
       signal: AbortSignal.timeout(8000),
     });
-    const setCookieHeader = cookieRes.headers.get('set-cookie') ?? '';
-    // Extract the A3 or similar cookie
-    const cookie = setCookieHeader
-      .split(',')
-      .map(c => c.split(';')[0].trim())
-      .filter(Boolean)
-      .join('; ');
-
+    const cookie = extractCookies(cookieRes.headers);
     if (!cookie) return null;
 
     // Step 2: get crumb
@@ -88,7 +100,10 @@ async function fetchQuotesWithCrumb(cookie: string, crumb: string): Promise<Reco
   return out;
 }
 
-export default async () => {
+export default async (req: Request) => {
+  if (req.method === 'OPTIONS') return corsPreflight(req, 'GET, OPTIONS');
+  if (req.method !== 'GET') return jsonResponse(req, { error: 'Method not allowed' }, 405, { methods: 'GET, OPTIONS' });
+
   let raw: Record<string, Quote | null> = {};
 
   try {
@@ -106,10 +121,10 @@ export default async () => {
   const TROY_OZ_TO_GRAMS = 31.1035;
   const goldUsd          = raw.goldUsd?.price      ?? 0;
   const usdInr           = raw.usdInr?.price       ?? 0;
-  const qarInr           = raw.qarInr?.price        ?? 0;
+  const qarInr           = raw.qarInr?.price       ?? 0;
   const usdQar           = usdInr > 0 && qarInr > 0 ? usdInr / qarInr : 3.64;
-  const goldUsdChange    = raw.goldUsd?.change      ?? 0;
-  const goldUsdChangePct = raw.goldUsd?.changePct   ?? 0;
+  const goldUsdChange    = raw.goldUsd?.change     ?? 0;
+  const goldUsdChangePct = raw.goldUsd?.changePct  ?? 0;
 
   const goldInrPrice = goldUsd > 0 && usdInr > 0 ? (goldUsd * usdInr) / TROY_OZ_TO_GRAMS : 0;
   const goldQarPrice = goldUsd > 0 && usdQar > 0 ? (goldUsd * usdQar) / TROY_OZ_TO_GRAMS : 0;
@@ -135,17 +150,18 @@ export default async () => {
     hangSeng:  raw.hangSeng  ?? null,
     nikkei:    raw.nikkei    ?? null,
     kospi:     raw.kospi     ?? null,
-    usdInr:    raw.usdInr   ?? null,
-    qarInr:    raw.qarInr   ?? null,
+    usdInr:    raw.usdInr    ?? null,
+    qarInr:    raw.qarInr    ?? null,
     goldInr,
     goldQar,
   };
 
-  return new Response(JSON.stringify({ ok: true, data }), {
-    status: 200,
+  const hasQuotes = Object.values(data).some(v => v !== null);
+
+  return jsonResponse(req, { ok: hasQuotes, data }, 200, {
+    methods: 'GET, OPTIONS',
     headers: {
-      'Content-Type': 'application/json',
-      'Cache-Control': 'public, max-age=300',
+      'Cache-Control': hasQuotes ? 'public, max-age=300' : 'no-store',
     },
   });
 };

@@ -2,6 +2,8 @@ import { neon } from '@netlify/neon';
 import webpush from 'web-push';
 import type { Config } from '@netlify/functions';
 
+const CONCURRENCY = 10;
+
 export default async () => {
   const publicKey  = process.env.VAPID_PUBLIC_KEY;
   const privateKey = process.env.VAPID_PRIVATE_KEY;
@@ -33,23 +35,33 @@ export default async () => {
   });
 
   let sent = 0;
-  for (const row of subscriptions) {
-    const pushSub: webpush.PushSubscription = {
-      endpoint: row.endpoint,
-      keys: { p256dh: row.p256dh, auth: row.auth },
-    };
-    try {
-      await webpush.sendNotification(pushSub, payload);
-      await sql`UPDATE push_subscriptions SET last_sent_at = NOW() WHERE id = ${row.id}`;
-      sent++;
-    } catch (err: any) {
-      if (err.statusCode === 410 || err.statusCode === 404) {
-        // Subscription expired — mark inactive
-        await sql`UPDATE push_subscriptions SET is_active = false WHERE id = ${row.id}`;
-        console.log(`Subscription ${row.id} expired — marked inactive`);
-      } else {
-        console.error(`Push send error for subscription ${row.id}:`, err);
-      }
+
+  for (let i = 0; i < subscriptions.length; i += CONCURRENCY) {
+    const chunk = subscriptions.slice(i, i + CONCURRENCY);
+    const results = await Promise.allSettled(
+      chunk.map(async (row) => {
+        const pushSub: webpush.PushSubscription = {
+          endpoint: row.endpoint,
+          keys: { p256dh: row.p256dh, auth: row.auth },
+        };
+        try {
+          await webpush.sendNotification(pushSub, payload);
+          await sql`UPDATE push_subscriptions SET last_sent_at = NOW() WHERE id = ${row.id}`;
+          return true;
+        } catch (err: any) {
+          if (err?.statusCode === 410 || err?.statusCode === 404) {
+            await sql`UPDATE push_subscriptions SET is_active = false WHERE id = ${row.id}`;
+            console.log(`Subscription ${row.id} expired — marked inactive`);
+          } else {
+            console.error(`Push send error for subscription ${row.id}:`, err);
+          }
+          return false;
+        }
+      }),
+    );
+
+    for (const r of results) {
+      if (r.status === 'fulfilled' && r.value) sent++;
     }
   }
 

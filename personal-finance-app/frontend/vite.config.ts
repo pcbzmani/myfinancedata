@@ -18,7 +18,7 @@ export default defineConfig({
         id: '/',
         name: 'PanamKasu – Personal Finance',
         short_name: 'PanamKasu',
-        description: 'PanamKasu helps you track your finances, investments, and insurance in one place. Manage transactions, investments, insurance policies, and subscriptions — all synced to your Google Sheets.',
+        description: 'PanamKasu helps you track daily expenses, investments, insurance, subscriptions, and passwords — with Firebase Family Cloud sync, Google Sheets, or private Local device mode.',
         theme_color: '#0a0f0d',
         background_color: '#0a0f0d',
         display: 'standalone',

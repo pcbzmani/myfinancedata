@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 
 interface Topic {
   id: string;
@@ -1217,6 +1217,19 @@ Built by an expat, for expats and Indians managing finances across borders.`,
   },
 ];
 
+function renderInlineBold(text: string): ReactNode[] {
+  return text.split(/(\*\*[^*]+\*\*)/g).map((part, idx) => {
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      return (
+        <strong key={idx} className="text-slate-900 dark:text-white font-semibold">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    return part;
+  });
+}
+
 function renderContent(text: string) {
   const lines = text.split('\n');
   const elements: JSX.Element[] = [];
@@ -1229,30 +1242,35 @@ function renderContent(text: string) {
     const headers = tableRows[0];
     const body = tableRows.slice(2); // skip separator row
     elements.push(
-      <div key={key++} style={{ overflowX: 'auto', margin: '16px 0', borderRadius: '10px', border: '1px solid #e2e8f0' }} className="dark-table-wrap">
-        <table style={{ width: '100%', fontSize: '13px', borderCollapse: 'collapse' }}>
+      <div
+        key={key++}
+        className="overflow-x-auto my-4 rounded-[10px] border border-slate-200 dark:border-slate-700"
+      >
+        <table className="w-full text-[13px] border-collapse">
           <thead>
             <tr>
               {headers.map((h, i) => (
-                <th key={i} style={{
-                  padding: '10px 14px',
-                  textAlign: 'left',
-                  fontWeight: 600,
-                  borderBottom: '2px solid #e2e8f0',
-                  background: 'transparent',
-                  whiteSpace: 'nowrap',
-                }} className="learn-th">{h.trim()}</th>
+                <th
+                  key={i}
+                  className="px-3.5 py-2.5 text-left font-semibold border-b-2 border-slate-200 dark:border-slate-600 bg-transparent whitespace-nowrap text-slate-900 dark:text-slate-50"
+                >
+                  {h.trim()}
+                </th>
               ))}
             </tr>
           </thead>
           <tbody>
             {body.map((row, ri) => (
-              <tr key={ri}>
+              <tr key={ri} className="hover:bg-slate-50 dark:hover:bg-slate-800/80 transition-colors">
                 {row.map((cell, ci) => (
-                  <td key={ci} style={{
-                    padding: '10px 14px',
-                    borderBottom: ri < body.length - 1 ? '1px solid #e2e8f0' : 'none',
-                  }} className="learn-td">{cell.trim()}</td>
+                  <td
+                    key={ci}
+                    className={`px-3.5 py-2.5 text-slate-800 dark:text-slate-200 ${
+                      ri < body.length - 1 ? 'border-b border-slate-200 dark:border-slate-700' : ''
+                    }`}
+                  >
+                    {renderInlineBold(cell.trim())}
+                  </td>
                 ))}
               </tr>
             ))}
@@ -1286,31 +1304,22 @@ function renderContent(text: string) {
     } else if (line.startsWith('---')) {
       elements.push(<hr key={key++} className="border-slate-200 dark:border-slate-600 my-3" />);
     } else if (line.startsWith('- ') || line.startsWith('* ')) {
-      const txt = line.slice(2).replace(/\*\*(.+?)\*\*/g, '<strong class="text-slate-900 dark:text-white font-semibold">$1</strong>');
       elements.push(
-        <li key={key++} className="text-sm text-slate-700 dark:text-slate-200 ml-4 mb-1 list-disc leading-relaxed"
-          dangerouslySetInnerHTML={{ __html: txt }} />
+        <li key={key++} className="text-sm text-slate-700 dark:text-slate-200 ml-4 mb-1 list-disc leading-relaxed">
+          {renderInlineBold(line.slice(2))}
+        </li>
       );
     } else {
-      const html = line.replace(/\*\*(.+?)\*\*/g, '<strong class="text-slate-900 dark:text-white font-semibold">$1</strong>');
       elements.push(
-        <p key={key++} className="text-sm text-slate-700 dark:text-slate-200 mb-1 leading-relaxed"
-          dangerouslySetInnerHTML={{ __html: html }} />
+        <p key={key++} className="text-sm text-slate-700 dark:text-slate-200 mb-1 leading-relaxed">
+          {renderInlineBold(line)}
+        </p>
       );
     }
   }
   if (inTable) flushTable();
   return elements;
 }
-
-const LEARN_TABLE_STYLES = `
-  .dark .dark-table-wrap { border-color: #334155 !important; }
-  .dark .learn-th { color: #f8fafc !important; border-bottom-color: #475569 !important; }
-  .dark .learn-td { color: #e2e8f0 !important; border-bottom-color: #334155 !important; }
-  .dark .dark-table-wrap tr:hover td { background: #1e293b; }
-  .learn-th { color: #0f172a; }
-  .learn-td { color: #1e293b; }
-`;
 
 export default function Learn() {
   const [activeCat, setActiveCat] = useState<string>('trading');
@@ -1333,7 +1342,6 @@ export default function Learn() {
 
   return (
     <div className="space-y-6">
-      <style dangerouslySetInnerHTML={{ __html: LEARN_TABLE_STYLES }} />
       {/* Header */}
       <div className="flex items-start justify-between">
         <div>

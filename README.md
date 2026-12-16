@@ -1,203 +1,181 @@
-# PanamKasu v3 — Daily Expense, Family Access & Wealth Tracker
+# PanamKasu — Personal & Family Finance Tracker
 
-> Open-source, privacy-first personal & family finance app (MIT License).  
-> Track daily expenses, visualize month-wise category spending maps, import Zerodha & bank CSVs, securely share access with your wife/family via Firebase Free Plan (with instant revoke), and analyze everything with Google AI Mode — **zero API cost**.
+> Open-source, privacy-first personal & family finance PWA + Android app (MIT License).
+>
+> **Live App:** [panamkasu.netlify.app](https://panamkasu.netlify.app/) · **Android Package:** `app.netlify.pcbzmani.twa` (v3.0.0) · **Built by:** [Manikandan Muthiah](https://manikandanmuthiah.com/)
 
-## What's New in v3.0
-
-- **👨‍👩‍👧 Family & Shared Access Control (`/family`)** — Powered by **Firebase Free Spark Plan** (Google & Email/Password Auth + Cloud Firestore). Grant `Editor` or `Viewer` access to your wife, partner, or accountant with per-module permissions (Transactions, Investments, Insurance, Subscriptions, Vault) and **revoke access instantly** at the database rules layer (`firestore.rules`), complete with an immutable security audit log.
-- **🪁 Zerodha & Bank CSV Importer (`/import`)** — 100% client-side CSV parser supporting **Zerodha Kite/Console Holdings**, **Zerodha Tradebook**, **Zerodha Coin Mutual Funds**, **Groww/Upstox/Angel**, and **Bank Statements (HDFC, ICICI, SBI, Axis, QNB, Generic)** with smart auto-categorization, duplicate detection, and OWASP formula-injection sanitization.
-- **🗺️ Month-Wise Category Spending Map (`/spending-map`)** — Interactive **Month × Category Heatmap Matrix**, proportional **Category Treemap**, **Stacked Monthly Trends**, Month-over-Month spike detector, and click-to-drilldown transaction inspection.
-- **✨ Google AI Mode Studio (`/ai`)** — Zero API key, unlimited free AI analysis. Bundles your live sanitized financial snapshot into 6 smart prompt presets (Health Audit, Spending Map Deep Dive, Zerodha Review, Family Budget, Tax Optimizer, Bills Audit) with 1-click **Copy & Open Google AI Mode / Gemini** and XSS-safe PDF export.
-- **🔒 Hardened Security (`SECURITY.md`)** — Zero-trust `firestore.rules`, client-side AES-256-GCM encryption helper, OWASP CSV sanitization, and strict CSP/HSTS/COOP headers in `netlify.toml`.
-
-## Firebase Spark Free Plan Setup (5 Minutes)
-
-1. Go to [console.firebase.google.com](https://console.firebase.google.com) → **Create project** (Spark Free plan — no credit card required).
-2. Enable **Authentication** → Sign-in method → enable **Google** and **Email/Password**.
-3. Enable **Cloud Firestore** → Create database (Production mode) → open the **Rules** tab, paste [`firestore.rules`](./firestore.rules), and click **Publish**.
-4. In **Project Settings → Your apps → Web (`</>`)**, copy the config keys and add them to `personal-finance-app/frontend/.env` (see `.env.example`) or Netlify Environment Variables:
-   - `VITE_FIREBASE_API_KEY`
-   - `VITE_FIREBASE_AUTH_DOMAIN`
-   - `VITE_FIREBASE_PROJECT_ID`
-   - `VITE_FIREBASE_STORAGE_BUCKET`
-   - `VITE_FIREBASE_MESSAGING_SENDER_ID`
-   - `VITE_FIREBASE_APP_ID`
-5. *(Optional)* You can also paste your Firebase config directly inside the app on the **Family Access** page to test immediately without rebuilding!
+Track daily expenses, visualize month-wise category spending maps, import Zerodha & bank CSVs, manage investments, insurance, subscriptions, income tax, split bills, and AES-256-GCM encrypted vault secrets — with your choice of **Local Device**, **Firebase Family Cloud**, or **Google Sheets** storage.
 
 ---
 
-## Original PanamKasu Features (All Preserved)
+## Key Features
 
-- **Dashboard** — Financial summary with cash flow chart and expense breakdown
-- **Transactions** — Track income and expenses by category
-- **Investment Portfolio** — Stocks, mutual funds, crypto, FD, PPF with live market prices (NSE/BSE/US)
-- **Insurance Manager** — Health, life, vehicle, home, term policies
-- **Mobile-ready** — Bottom tab bar on phones, sidebar on desktop
+- **Dashboard (`/`)** — Net worth, monthly cash flow charts, expense breakdown, and live market ticker (Nifty 50, Bank Nifty, Nasdaq, S&P 500, Gold INR/QAR, USD/INR, QAR/INR).
+- **Daily Transactions (`/transactions`)** — Multi-currency income & expense ledger with category filters and search.
+- **Month-Wise Spending Map (`/spending-map`)** — Interactive Month × Category heatmap, proportional treemap, stacked monthly trends, spike detector, and drilldown view.
+- **Zerodha & Bank CSV Importer (`/import`)** — 100% client-side parser for Zerodha Kite/Console Holdings, Tradebook, Coin MFs, Groww/Upstox/Angel, and Indian/QNB bank statements with duplicate detection and OWASP CSV formula sanitization.
+- **Family & Shared Access (`/family`)** — Firebase Auth (Google + Email/Password) + Cloud Firestore Spark Free Plan. Grant `Editor` or `Viewer` access with per-module permissions, email-verified invite protection, instant server-side revocation (`firestore.rules`), and immutable audit logs.
+- **Investments (`/investments`)**, **Insurance (`/insurance`)**, **Subscriptions (`/subscriptions`)** — Portfolio tracking, policy renewals, and recurring bill reminders.
+- **Encrypted Password & Notes Vault (`/vault`)** — PIN-gated vault with client-side **AES-256-GCM** (PBKDF2-SHA256) encryption before storage and automatic backward-compatible plaintext read fallback.
+- **SplitIt (`/split`)**, **Income Tax Calculator (`/tax`)**, **Financial Calculators (`/calculators`)**, **Learn Hub (`/learn`)**, and **Google AI Mode Studio (`/ai`)**.
+- **Installable PWA & Android Play Store App** — Offline-capable Workbox Service Worker + Web Push reminders + Capacitor / TWA Android packaging (`app.netlify.pcbzmani.twa`).
 
-## Tech Stack
+---
+
+## Architecture & Tech Stack
 
 | Layer | Technology |
 |---|---|
-| Frontend | React 18 + TypeScript + Vite + Tailwind CSS |
-| Backend | Node.js + Express + TypeScript |
-| Database | Google Sheets (via Google Apps Script) |
-| Market Prices | Yahoo Finance (via corsproxy.io — no API key needed) |
-| Frontend Hosting | **Netlify** |
-| Backend Hosting | **Railway** (optional — only needed if you extend the AI features) |
-| CI/CD | GitHub Actions |
+| Frontend | React 18 + TypeScript + Vite 5 + Tailwind CSS + Zustand + Recharts |
+| PWA / Offline | `vite-plugin-pwa` (Workbox `injectManifest`) + IndexedDB (`src/lib/idb.ts`) |
+| Cloud Sync & Auth | Firebase Authentication + Cloud Firestore (Spark Free Plan) |
+| Alternative Cloud | Google Sheets via Google Apps Script (`personal-finance-app/apps-script.gs`) |
+| Serverless Backend | 9 Netlify Functions (`personal-finance-app/frontend/netlify/functions/*.mts`) |
+| Serverless Storage | Netlify Blobs + Netlify Neon Postgres (`@netlify/neon`) |
+| Payments / Support | Razorpay Orders/Verify + Server-side UPI Intent (`upi-info.mts`) |
+| Mobile Packaging | Capacitor 8 Android (`capacitor.config.ts`) & TWA (`android/twa-manifest.json`) |
+| Hosting & CI/CD | Netlify + GitHub Actions (`.github/workflows/ci.yml`) |
 
-## How It Works
+### Storage Modes
 
-```
-Browser  →  Netlify (React app)  →  Google Apps Script  →  Google Sheets
-                    ↓
-             corsproxy.io  →  Yahoo Finance  (live stock/MF prices)
-```
+1. **Local Device Mode (default)** — Zero login required; all data stays in browser IndexedDB.
+2. **Firebase Family Cloud** — Sign in via `/family` for multi-device sync, shared family workspaces, and instant access revocation.
+3. **Google Sheets** — Paste a deployed Google Apps Script Web App URL in `/settings` to sync directly to your own spreadsheet.
 
-Your Google Sheet is the database. No external database service is needed.
+---
+
+## Netlify Functions (9 Endpoints)
+
+All functions live in `personal-finance-app/frontend/netlify/functions/` and share strict CORS allowlisting and constant-time crypto helpers from `_shared.mts`:
+
+| Function | Route / Schedule | Purpose |
+|---|---|---|
+| `get-market-rates.mts` | `GET /api/market-rates` | Live Yahoo Finance indices, FX, and derived Gold INR/QAR rates |
+| `upi-info.mts` | `GET /api/upi-info` | Server-authoritative UPI intent URLs & deep links for donations |
+| `razorpay-order.mts` | `POST /api/razorpay-order` | Creates validated Razorpay INR orders |
+| `razorpay-verify.mts` | `POST /api/razorpay-verify` | Timing-safe HMAC + Razorpay API amount/status verification + replay protection |
+| `restore-subscription.mts` | `POST /api/restore-subscription` | Rate-limited restore requiring verified Firebase Bearer token or payment ID proof |
+| `admin-subscribers.mts` | `GET /api/admin-subscribers` | Header-authenticated (`x-admin-secret`) admin metrics & usage dashboard |
+| `ai-chat.mts` | `POST /api/ai-chat` | Finance-only Anthropic Claude endpoint with Neon IP rate limiting & usage tracking |
+| `save-subscription.mts` | `POST /api/push/subscribe` | Validates trusted Web Push endpoints & persists subscriptions in Neon |
+| `send-reminder.mts` | Cron `0 */4 * * *` | Scheduled Web Push reminders sent with bounded concurrency |
+
+---
+
+## Environment Variables
+
+### Frontend (`personal-finance-app/frontend/.env` or Netlify Build Env)
+
+See [`personal-finance-app/frontend/.env.example`](personal-finance-app/frontend/.env.example):
+
+- `VITE_FIREBASE_API_KEY`
+- `VITE_FIREBASE_AUTH_DOMAIN`
+- `VITE_FIREBASE_PROJECT_ID`
+- `VITE_FIREBASE_STORAGE_BUCKET`
+- `VITE_FIREBASE_MESSAGING_SENDER_ID`
+- `VITE_FIREBASE_APP_ID`
+- `VITE_VAPID_PUBLIC_KEY` *(optional — Web Push)*
+- `VITE_GOOGLE_CLIENT_ID` *(optional)*
+
+### Server-Only (Netlify Environment Variables — never prefix with `VITE_`)
+
+- `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` — Razorpay order creation & payment verification
+- `TOKEN_SECRET` — HMAC signing key for subscription tokens
+- `ADMIN_SECRET` — Protects `GET /api/admin-subscribers` via `x-admin-secret` header
+- `ANTHROPIC_API_KEY` — Powers `/api/ai-chat`
+- `NTFY_ALERT_TOPIC` — Optional ntfy.sh alert topic for Anthropic credit warnings
+- `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_EMAIL` — Web Push VAPID keys
+- `NETLIFY_DATABASE_URL` — Automatically provisioned by Netlify Neon DB
+- `IP_SALT` — Optional salt for IP rate-limit hashing
+- `FIREBASE_API_KEY` — Optional server-side Firebase token verification for `/api/restore-subscription`
 
 ---
 
 ## Local Development
 
-### 1. Clone the repo
-
 ```bash
-git clone https://github.com/your-username/your-repo.git
-cd your-repo
+git clone https://github.com/pcbzmani/myfinancedata.git
+cd myfinancedata/personal-finance-app/frontend
+cp .env.example .env   # fill in your Firebase keys (optional — Local Mode works without .env)
+npm install
+npm run dev            # Vite dev server at http://localhost:3000
 ```
 
-### 2. Set up Google Sheets
+To run both the frontend and Netlify Functions locally:
 
-1. Create a new Google Sheet
-2. Go to **Extensions → Apps Script**
-3. Paste the contents of `personal-finance-app/apps-script.gs`
-4. Click **Deploy → New Deployment**
-   - Type: **Web app**
-   - Execute as: **Me**
-   - Who has access: **Anyone**
-5. Copy the **Web App URL** — you'll paste it in the app's Settings page
+```bash
+npx netlify dev        # Runs Vite + Functions at http://localhost:8888
+```
 
-### 3. Run the frontend
+### Type-Check & Production Build
 
 ```bash
 cd personal-finance-app/frontend
-npm install
-npm run dev
+npx tsc --noEmit
+npm run build
 ```
 
-Frontend runs at `http://localhost:5173`.
+---
 
-### 4. (Optional) Run the backend
+## Deployment
 
-Only needed if you use the AI assistant or extend server-side features.
+### Netlify + GitHub Actions
+
+- **Base directory:** `personal-finance-app/frontend`
+- **Build command:** `npm run build`
+- **Publish directory:** `personal-finance-app/frontend/dist`
+- **Config:** [`personal-finance-app/frontend/netlify.toml`](personal-finance-app/frontend/netlify.toml)
+- Pushing to `main` triggers `.github/workflows/ci.yml` (`npm ci && npm run build`) and deploys to `https://panamkasu.netlify.app/`.
+
+### Firebase Firestore Rules
+
+Deploy the zero-trust rules in [`firestore.rules`](firestore.rules) to your Firebase project via the Firebase Console or CLI (`firebase deploy --only firestore:rules`).
+
+### Android (Capacitor / Play Store TWA)
 
 ```bash
-cd personal-finance-app/backend
-npm install
-npm run dev
+cd personal-finance-app/frontend
+npm run cap:sync       # Builds web bundle & syncs Capacitor Android project
+npm run cap:open       # Opens in Android Studio for signed AAB release
 ```
 
-Backend runs at `http://localhost:5000`. The Vite dev server already proxies `/api` to it.
-
-### 5. Connect your Google Sheet
-
-Open the app → go to **Settings** → paste your Apps Script Web App URL → Save.
-
 ---
 
-## Deploying to Netlify
+## Security
 
-### Step 1 — Push your code to GitHub
+See [`SECURITY.md`](SECURITY.md) for the full threat model and security architecture:
 
-Make sure your code is on GitHub (the `main` branch is what Netlify deploys).
-
-```bash
-git add .
-git commit -m "initial commit"
-git push origin main
-```
-
-### Step 2 — Create a Netlify site
-
-1. Go to [netlify.com](https://netlify.com) and log in
-2. Click **Add new site → Import an existing project**
-3. Choose **GitHub** and select your repository
-
-### Step 3 — Configure build settings
-
-In the Netlify site setup screen, set:
-
-| Setting | Value |
-|---|---|
-| Base directory | `personal-finance-app/frontend` |
-| Build command | `npm run build` |
-| Publish directory | `personal-finance-app/frontend/dist` |
-
-### Step 4 — Deploy
-
-Click **Deploy site**. Netlify will build and deploy automatically.
-
-Once deployed, open your live URL → go to **Settings** → paste your Google Apps Script Web App URL → Save.
-
-That's it. The app is fully working — no backend deployment needed for core features.
-
----
-
-## Setting Up Live Stock & Mutual Fund Prices
-
-No setup required. When you add a stock or mutual fund in the **Investments** tab, enter the **Yahoo Finance symbol** and click **Fetch Price**.
-
-| Market | Symbol format | Example |
-|---|---|---|
-| NSE (India) | `SYMBOL.NS` | `RELIANCE.NS`, `TCS.NS`, `INFY.NS` |
-| BSE (India) | `SYMBOL.BO` | `500325.BO` |
-| US stocks | `SYMBOL` | `AAPL`, `MSFT`, `TSLA` |
-| Indian MFs | Yahoo MF code | Search on finance.yahoo.com |
-
-The app fetches prices via **corsproxy.io → Yahoo Finance** directly in the browser. No API key or backend needed.
-
----
-
-## Continuous Deployment (GitHub Actions)
-
-The included CI/CD pipeline (`.github/workflows/ci.yml`) runs on every push:
-
-- **`dev` branch** — runs build and type-check only
-- **`main` branch** — runs build, then Netlify deploys automatically via its GitHub integration
-
-No extra GitHub secrets are needed for Netlify if you connect via the Netlify GitHub integration (recommended). Netlify detects pushes to `main` and redeploys automatically.
+- **Zero-trust Firestore Rules** (`firestore.rules`): UID-first workspace ownership, `email_verified == true` enforcement for invited family members, payload size caps, and immutable audit logs.
+- **Client-side Vault Encryption**: AES-256-GCM with PBKDF2-SHA256 (100,000 iterations) and random 16-byte salt / 12-byte IV per secret.
+- **Hardened Netlify Functions**: Strict origin allowlist, `crypto.timingSafeEqual` secret/signature checks, Razorpay server-side payment verification + replay protection, and trusted Web Push domain validation.
+- **HTTP Security Headers**: HSTS preload, strict CSP, `X-Frame-Options: SAMEORIGIN`, `X-Content-Type-Options: nosniff`, and COOP in `netlify.toml`.
 
 ---
 
 ## Project Structure
 
-```
-/
+```text
+myfinancedata/
+├── android/                          # Bubblewrap TWA manifest & config (app.netlify.pcbzmani.twa)
 ├── personal-finance-app/
-│   ├── frontend/              # React + Vite app
-│   │   └── src/
-│   │       ├── components/    # Layout, navigation
-│   │       ├── pages/         # Dashboard, Transactions, Investments, Insurance, Settings
-│   │       └── lib/api.ts     # Google Sheets + Yahoo Finance API calls
-│   ├── backend/               # Express API (optional — for AI features)
-│   │   └── src/
-│   │       ├── routes/        # transactions, investments, insurance, market, ai
-│   │       └── sheets.ts      # Google Sheets client
-│   └── apps-script.gs         # Google Apps Script (deploy this to your Sheet)
-├── .github/
-│   └── workflows/
-│       └── ci.yml
+│   ├── apps-script.gs                # Optional Google Sheets Apps Script backend
+│   └── frontend/
+│       ├── android/                  # Capacitor Android project
+│       ├── netlify/functions/        # 9 Netlify serverless functions + _shared.mts
+│       ├── public/                   # PWA icons, assetlinks.json, privacy/refund/split/tax HTML
+│       ├── src/
+│       │   ├── components/           # Layout, Donation modals, Navigation, ErrorBoundary
+│       │   ├── hooks/                # Dark mode & UI hooks
+│       │   ├── lib/                  # api.ts, firebase.ts, workspace.ts, security.ts, idb.ts, csvImporter.ts
+│       │   └── pages/                # 16 lazy-loaded route pages
+│       ├── capacitor.config.ts
+│       ├── netlify.toml
+│       └── vite.config.ts
+├── firebase.json
+├── firestore.rules
+├── SECURITY.md
 └── README.md
 ```
-
-## Privacy
-
-- No third-party analytics or tracking scripts
-- All financial data stays in **your own** Google Sheet
-- Passwords hashed with bcrypt (if auth is enabled)
-- Market price lookups go through corsproxy.io (only the stock symbol is sent — no personal data)
 
 ## License
 

@@ -50,13 +50,13 @@
       </div>
     </noscript>
 
-    <!-- Legal links — visible to crawlers, hidden from users once React loads -->
-    <footer id="static-footer" style="position:fixed;bottom:0;left:0;right:0;padding:6px;text-align:center;font-size:11px;font-family:sans-serif;color:#94a3b8;background:transparent;z-index:-1;pointer-events:none;">
-      <a href="/privacy-policy.html" style="color:#64748b;text-decoration:none;pointer-events:auto;">Privacy Policy</a>
+    <!-- Legal links — visible to crawlers, excluded from keyboard focus & assistive tech once React loads -->
+    <footer id="static-footer" aria-hidden="true" style="position:fixed;bottom:0;left:0;right:0;padding:6px;text-align:center;font-size:11px;font-family:sans-serif;color:#94a3b8;background:transparent;z-index:-1;pointer-events:none;">
+      <a href="/privacy-policy.html" tabindex="-1" style="color:#64748b;text-decoration:none;pointer-events:none;">Privacy Policy</a>
       &nbsp;·&nbsp;
-      <a href="/refund-policy.html" style="color:#64748b;text-decoration:none;pointer-events:auto;">Refund Policy</a>
+      <a href="/refund-policy.html" tabindex="-1" style="color:#64748b;text-decoration:none;pointer-events:none;">Refund Policy</a>
       &nbsp;·&nbsp;
-      <a href="mailto:pcbzmani@gmail.com" style="color:#64748b;text-decoration:none;pointer-events:auto;">Contact</a>
+      <a href="mailto:pcbzmani@gmail.com" tabindex="-1" style="color:#64748b;text-decoration:none;pointer-events:none;">Contact</a>
     </footer>
   </body>
 </html>

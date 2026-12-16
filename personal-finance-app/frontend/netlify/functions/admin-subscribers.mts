@@ -1,33 +1,51 @@
 /**
  * GET /api/admin-subscribers
- * Returns: subscriber list, monthly token usage, credit alert status.
- * Protected by ADMIN_SECRET env var — pass as ?secret=... query param or
- * x-admin-secret header.
+ * Returns: subscriber list, donations, monthly token usage, credit alert status.
+ * Protected by ADMIN_SECRET env var — must be passed via `x-admin-secret` header only.
  */
 import type { Config } from '@netlify/functions';
-import { getStore, listStores } from '@netlify/blobs';
+import { getStore } from '@netlify/blobs';
+import { corsPreflight, jsonResponse, safeEqual } from './_shared.mts';
 
 const ADMIN_SECRET = process.env.ADMIN_SECRET ?? '';
+const BATCH_SIZE = 20;
 
-const CORS = {
-  'Access-Control-Allow-Origin':  '*',
-  'Access-Control-Allow-Methods': 'GET, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, x-admin-secret',
-  'Content-Type': 'application/json',
-};
-
-function json(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), { status, headers: CORS });
+async function fetchBlobsInBatches<T>(
+  store: ReturnType<typeof getStore>,
+  keys: string[],
+): Promise<Array<{ key: string; data: T | null }>> {
+  const results: Array<{ key: string; data: T | null }> = [];
+  for (let i = 0; i < keys.length; i += BATCH_SIZE) {
+    const chunk = keys.slice(i, i + BATCH_SIZE);
+    const settled = await Promise.all(
+      chunk.map(async (key) => ({
+        key,
+        data: (await store.get(key, { type: 'json' }).catch(() => null)) as T | null,
+      })),
+    );
+    results.push(...settled);
+  }
+  return results;
 }
 
 export default async (req: Request) => {
-  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
+  const corsOpts = {
+    methods: 'GET, OPTIONS',
+    allowHeaders: 'Content-Type, x-admin-secret',
+    headers: { 'Cache-Control': 'no-store' },
+  };
 
-  // Auth check
-  const url    = new URL(req.url);
-  const secret = req.headers.get('x-admin-secret') ?? url.searchParams.get('secret') ?? '';
-  if (!ADMIN_SECRET || secret !== ADMIN_SECRET) {
-    return json({ error: 'Unauthorized' }, 401);
+  if (req.method === 'OPTIONS') {
+    return corsPreflight(req, corsOpts.methods, corsOpts.allowHeaders);
+  }
+  if (req.method !== 'GET') {
+    return jsonResponse(req, { error: 'Method not allowed' }, 405, corsOpts);
+  }
+
+  // Constant-time header-only auth check (never accept secret in query string)
+  const secret = req.headers.get('x-admin-secret') ?? '';
+  if (!ADMIN_SECRET || !secret || !safeEqual(secret, ADMIN_SECRET)) {
+    return jsonResponse(req, { error: 'Unauthorized' }, 401, corsOpts);
   }
 
   try {
@@ -36,16 +54,18 @@ export default async (req: Request) => {
     const subscribers: any[] = [];
     const donations: any[]   = [];
 
-    let cursor: string | undefined;
-    do {
-      const page: any = await subStore.list(cursor ? { cursor } : {});
-      for (const entry of (page.blobs ?? [])) {
-        if (entry.key === 'credit-alert') continue;
-        const data: any = await subStore.get(entry.key, { type: 'json' }).catch(() => null);
+    for await (const page of subStore.list({ paginate: true })) {
+      const keys: string[] = (page.blobs ?? [])
+        .map((entry: any) => entry.key as string)
+        .filter((k: string) => k !== 'credit-alert' && !k.startsWith('redeemed_'));
+
+      const entries = await fetchBlobsInBatches<any>(subStore, keys);
+      const now = Date.now();
+
+      for (const { key, data } of entries) {
         if (!data) continue;
 
-        if (data.type === 'donation' || entry.key.startsWith('donation_')) {
-          // Donation record
+        if (data.type === 'donation' || key.startsWith('donation_')) {
           donations.push({
             email:     data.email ?? null,
             paymentId: data.paymentId,
@@ -53,12 +73,10 @@ export default async (req: Request) => {
             createdAt: data.createdAt,
           });
         } else {
-          // Subscription record
-          const now       = Date.now();
           const expiresMs = data.expiresAt ? new Date(data.expiresAt).getTime() : null;
-          const email     = data.email ?? (entry.key.includes('@') ? entry.key : null);
+          const email     = data.email ?? (key.includes('@') ? key : null);
           subscribers.push({
-            email:        email ?? entry.key,
+            email:        email ?? key,
             plan:         data.plan,
             paymentId:    data.paymentId,
             subscribedAt: data.createdAt,
@@ -69,10 +87,8 @@ export default async (req: Request) => {
           });
         }
       }
-      cursor = page.cursor;
-    } while (cursor);
+    }
 
-    // Sort newest first
     subscribers.sort((a, b) =>
       new Date(b.subscribedAt).getTime() - new Date(a.subscribedAt).getTime()
     );
@@ -84,29 +100,37 @@ export default async (req: Request) => {
     const usageStore = getStore('api-usage');
     const months: Record<string, any> = {};
     const usageList = await usageStore.list();
+    const usageKeys = usageList.blobs
+      .map(entry => entry.key)
+      .filter(key => key !== 'credit-alert');
 
-    for (const entry of usageList.blobs) {
-      if (entry.key === 'credit-alert') continue;
-      const data: any = await usageStore.get(entry.key, { type: 'json' }).catch(() => null);
-      if (data) months[entry.key] = data;
+    const [usageEntries, creditAlert] = await Promise.all([
+      fetchBlobsInBatches<any>(usageStore, usageKeys),
+      usageStore.get('credit-alert', { type: 'json' }).catch(() => null),
+    ]);
+
+    for (const { key, data } of usageEntries) {
+      if (data) months[key] = data;
     }
-
-    // ── 3. Credit alert status ────────────────────────────────────────────────
-    const creditAlert: any = await usageStore.get('credit-alert', { type: 'json' }).catch(() => null);
 
     const totalDonated = donations.reduce((sum, d) => sum + (d.amount ?? 0), 0);
 
-    return json({
-      totalSubscribers:  subscribers.length,
-      activeSubscribers: subscribers.filter(s => s.active).length,
-      subscribers,
-      donations,
-      totalDonated,
-      tokenUsage:  months,
-      creditAlert: creditAlert ?? { alert: false },
-    });
+    return jsonResponse(
+      req,
+      {
+        totalSubscribers:  subscribers.length,
+        activeSubscribers: subscribers.filter(s => s.active).length,
+        subscribers,
+        donations,
+        totalDonated,
+        tokenUsage:  months,
+        creditAlert: creditAlert ?? { alert: false },
+      },
+      200,
+      corsOpts,
+    );
   } catch (err: any) {
-    return json({ error: err.message ?? 'Internal error' }, 500);
+    return jsonResponse(req, { error: err?.message ?? 'Internal error' }, 500, corsOpts);
   }
 };
 

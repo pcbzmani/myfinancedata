@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { NETLIFY_BASE } from '../lib/api';
 
 interface Subscriber {
   email: string;
@@ -46,7 +47,7 @@ export default function Admin() {
     setLoading(true);
     setError('');
     try {
-      const res = await fetch('/api/admin-subscribers', {
+      const res = await fetch(`${NETLIFY_BASE}/api/admin-subscribers`, {
         headers: { 'x-admin-secret': secret },
       });
       const json = await res.json();
