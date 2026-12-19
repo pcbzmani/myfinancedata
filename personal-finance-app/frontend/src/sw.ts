@@ -12,10 +12,15 @@ self.addEventListener('activate', (event: ExtendableEvent) => {
 // Precache all static assets
 precacheAndRoute(self.__WB_MANIFEST);
 
-// Never cache API calls — always go to network
+// Never cache API calls or Google Apps Script sync requests — always go to network
 self.addEventListener('fetch', (event: FetchEvent) => {
-  if (event.request.url.includes('/api/')) {
-    event.respondWith(fetch(event.request));
+  const url = event.request.url;
+  if (
+    url.includes('/api/') ||
+    url.includes('script.google.com') ||
+    url.includes('googleusercontent.com')
+  ) {
+    event.respondWith(fetch(event.request, { cache: 'no-store' }));
   }
 });
 

@@ -1,6 +1,7 @@
-import { useEffect, useState, useRef } from 'react';
-import { getRows, addRow, deleteRow, updateRow, getMarketRates } from '../lib/api';
+import { useEffect, useState, useRef, useCallback } from 'react';
+import { getRows, addRow, deleteRow, updateRow, getMarketRates, getStorageBackend, parseLocalDate } from '../lib/api';
 import { markEntryMadeToday } from '../lib/notifications';
+import { useWorkspaceStore } from '../lib/workspace';
 
 const DEFAULT_CATEGORIES = ['Salary', 'Freelance', 'Food', 'Grocery', 'Transport', 'Shopping', 'Rent', 'Medical', 'Entertainment', 'Utilities', 'Other'];
 const PRESET_CURRENCIES = ['QAR', 'INR', 'USD', 'EUR', 'GBP', 'AED', 'SAR'];
@@ -57,7 +58,14 @@ export default function Transactions() {
   });
   const [addingCatFor, setAddingCatFor] = useState<'add' | 'edit' | null>(null);
   const [newCatInput, setNewCatInput] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string>('');
   const editFormRef = useRef<HTMLDivElement>(null);
+  const lastLoadTsRef = useRef<number>(0);
+
+  const authReady = useWorkspaceStore(s => s.authReady);
+  const activeWorkspaceId = useWorkspaceStore(s => s.activeWorkspaceId);
+  const backend = getStorageBackend();
 
   const allCategories = [...DEFAULT_CATEGORIES, ...customCats.filter(c => !DEFAULT_CATEGORIES.includes(c))];
 
@@ -112,10 +120,17 @@ export default function Transactions() {
     setCarryForward(candidates);
   }
 
-  const load = () => getRows('transactions').then(data => {
-    setItems(data);
-    computeCarryForward(data);
-  }).catch(e => setError(e.message));
+  const load = useCallback((silent = false) => {
+    lastLoadTsRef.current = Date.now();
+    if (!silent) setRefreshing(true);
+    return getRows('transactions').then(data => {
+      setItems(data);
+      setError('');
+      setLastSyncedAt(new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }));
+      computeCarryForward(data);
+    }).catch(e => setError(e.message))
+      .finally(() => setRefreshing(false));
+  }, []);
 
   useEffect(() => {
     load();
@@ -127,7 +142,22 @@ export default function Transactions() {
         }
       })
       .catch(() => {}); // silently fail — toggle just won't appear
-  }, []);
+  }, [load, authReady, activeWorkspaceId]);
+
+  // Auto-refresh when returning to the app on mobile (PWA / Android WebView)
+  useEffect(() => {
+    const refreshIfStale = () => {
+      if (document.visibilityState === 'visible' && Date.now() - lastLoadTsRef.current > 3000) {
+        load(true);
+      }
+    };
+    document.addEventListener('visibilitychange', refreshIfStale);
+    window.addEventListener('focus', refreshIfStale);
+    return () => {
+      document.removeEventListener('visibilitychange', refreshIfStale);
+      window.removeEventListener('focus', refreshIfStale);
+    };
+  }, [load]);
 
   // ── helpers ────────────────────────────────────────────────────────────────
 
@@ -256,8 +286,8 @@ export default function Transactions() {
   const now = new Date();
   const dateFiltered = items.filter(t => {
     if (!t.date) return true;
-    const d = new Date(String(t.date));
-    if (isNaN(d.getTime())) return true;
+    const d = parseLocalDate(t.date);
+    if (!d) return true;
     if (dateFilter === 'month')
       return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
     if (dateFilter === 'lastMonth') {
@@ -267,8 +297,13 @@ export default function Transactions() {
     if (dateFilter === 'year')
       return d.getFullYear() === now.getFullYear();
     if (dateFilter === 'custom') {
-      if (customFrom && d < new Date(customFrom)) return false;
-      if (customTo   && d > new Date(customTo))   return false;
+      const fromD = customFrom ? parseLocalDate(customFrom) : null;
+      const toD = customTo ? parseLocalDate(customTo) : null;
+      if (fromD && d < fromD) return false;
+      if (toD) {
+        const endOfDay = new Date(toD.getFullYear(), toD.getMonth(), toD.getDate(), 23, 59, 59, 999);
+        if (d > endOfDay) return false;
+      }
     }
     return true;
   });
@@ -321,10 +356,35 @@ export default function Transactions() {
       {/* Header */}
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div>
-          <h1 className="text-2xl font-bold text-slate-800 dark:text-slate-100">Transactions</h1>
-          <p className="text-sm text-slate-400 dark:text-slate-500 mt-0.5">Track your income and expenses</p>
+          <div className="flex items-center gap-2 flex-wrap">
+            <h1 className="text-2xl font-bold text-slate-800 dark:text-slate-100">Transactions</h1>
+            <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${
+              backend === 'firebase'
+                ? 'bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300'
+                : backend === 'sheets'
+                ? 'bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300'
+                : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+            }`}>
+              {backend === 'firebase' ? '☁️ Firebase Cloud' : backend === 'sheets' ? '📊 Google Sheets' : '📱 Local Only'}
+            </span>
+          </div>
+          <p className="text-sm text-slate-400 dark:text-slate-500 mt-0.5">
+            Track your income and expenses{lastSyncedAt ? ` · Synced ${lastSyncedAt}` : ''}
+          </p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
+          <button
+            type="button"
+            onClick={() => load()}
+            disabled={refreshing}
+            className="w-9 h-9 flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-600 text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors disabled:opacity-50"
+            title="Refresh latest data"
+            aria-label="Refresh latest data"
+          >
+            <svg className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>
+            </svg>
+          </button>
           {/* Collapsible search */}
           <div className={`flex items-center overflow-hidden transition-all duration-200 ${searchOpen ? 'w-52' : 'w-9'}`}>
             {searchOpen ? (

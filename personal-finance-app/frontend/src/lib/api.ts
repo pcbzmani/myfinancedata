@@ -57,16 +57,33 @@ function stripUndefined(obj: Record<string, any>): Record<string, any> {
   return out;
 }
 
-async function call(params: Record<string, string>): Promise<any> {
-  const base = getScriptUrl();
+async function call(params: Record<string, string>, overrideBase?: string): Promise<any> {
+  const base = (overrideBase ?? getScriptUrl()).trim();
   if (!base) throw new Error('Google Sheets not configured.');
-  const qs  = new URLSearchParams(params).toString();
-  const res = await fetch(`${base}?${qs}`);
+  const qs = new URLSearchParams({ ...params, _t: String(Date.now()) }).toString();
+  const sep = base.includes('?') ? '&' : '?';
+  const res = await fetch(`${base}${sep}${qs}`, { cache: 'no-store' });
   const text = await res.text();
   let json: any;
   try { json = JSON.parse(text); } catch { throw new Error(`Invalid response: ${text.slice(0, 200)}`); }
   if (json.error) throw new Error(json.error);
   return json;
+}
+
+/**
+ * Parse YYYY-MM-DD strings in LOCAL timezone (avoiding UTC midnight shifting across days/months),
+ * while still handling ISO timestamps returned by Google Sheets Date cells.
+ */
+export function parseLocalDate(raw: any): Date | null {
+  if (!raw) return null;
+  if (raw instanceof Date) return isNaN(raw.getTime()) ? null : raw;
+  const s = String(raw).trim();
+  const ymd = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (ymd) {
+    return new Date(Number(ymd[1]), Number(ymd[2]) - 1, Number(ymd[3]));
+  }
+  const parsed = new Date(s);
+  return isNaN(parsed.getTime()) ? null : parsed;
 }
 
 export async function getRows(sheet: string): Promise<any[]> {
@@ -287,11 +304,15 @@ export async function migrateGoogleSheetsToFirebase(options?: {
   return { migrated, byStore };
 }
 
-export async function ping(): Promise<boolean> {
+export async function ping(overrideUrl?: string): Promise<boolean> {
+  const targetUrl = (overrideUrl ?? getScriptUrl()).trim();
+  if (targetUrl) {
+    try { await call({ action: 'ping' }, targetUrl); return true; }
+    catch { return false; }
+  }
   const backend = getStorageBackend();
   if (backend === 'firebase' || backend === 'local') return true;
-  try { await call({ action: 'ping' }); return true; }
-  catch { return false; }
+  return false;
 }
 
 export async function getMarketRates(): Promise<Record<string, { price: number; change: number; changePct: number }>> {

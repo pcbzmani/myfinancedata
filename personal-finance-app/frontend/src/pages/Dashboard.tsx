@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import { Link } from 'react-router-dom';
-import { getRows, getScriptUrl, NETLIFY_BASE } from '../lib/api';
+import { getRows, getScriptUrl, getStorageBackend, parseLocalDate, NETLIFY_BASE } from '../lib/api';
+import { useWorkspaceStore } from '../lib/workspace';
 import MarqueeTicker from '../components/MarqueeTicker';
 
 // ── Market data helpers ───────────────────────────────────────────────────────
@@ -170,6 +171,12 @@ export default function Dashboard() {
   const [subscriptions, setSubscriptions] = useState<any[]>([]);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const lastLoadTsRef = useRef<number>(0);
+
+  const authReady = useWorkspaceStore(s => s.authReady);
+  const activeWorkspaceId = useWorkspaceStore(s => s.activeWorkspaceId);
+  const backend = getStorageBackend();
 
   const initMonth = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`;
   const [selectedMonth, setSelectedMonth] = useState(initMonth);
@@ -185,16 +192,37 @@ export default function Dashboard() {
   const [marketLoading, setMarketLoading] = useState(true);
   const [marketTime, setMarketTime]       = useState('');
 
-  useEffect(() => {
-    Promise.all([
+  const loadDashboard = useCallback((silent = false) => {
+    lastLoadTsRef.current = Date.now();
+    if (!silent) setRefreshing(true);
+    return Promise.all([
       getRows('transactions'),
       getRows('investments'),
       getRows('insurance'),
       getRows('subscriptions'),
     ]).then(([t, inv, ins, subs]) => {
-      setTxns(t); setInvestments(inv); setInsurance(ins); setSubscriptions(subs); setLoading(false);
-    }).catch(e => { setError(e.message); setLoading(false); });
+      setTxns(t); setInvestments(inv); setInsurance(ins); setSubscriptions(subs); setError(''); setLoading(false);
+    }).catch(e => { setError(e.message); setLoading(false); })
+      .finally(() => setRefreshing(false));
   }, []);
+
+  useEffect(() => {
+    loadDashboard();
+  }, [loadDashboard, authReady, activeWorkspaceId]);
+
+  useEffect(() => {
+    const refreshIfStale = () => {
+      if (document.visibilityState === 'visible' && Date.now() - lastLoadTsRef.current > 3000) {
+        loadDashboard(true);
+      }
+    };
+    document.addEventListener('visibilitychange', refreshIfStale);
+    window.addEventListener('focus', refreshIfStale);
+    return () => {
+      document.removeEventListener('visibilitychange', refreshIfStale);
+      window.removeEventListener('focus', refreshIfStale);
+    };
+  }, [loadDashboard]);
 
   useEffect(() => {
     fetchRates().then(r => {
@@ -248,7 +276,8 @@ export default function Dashboard() {
   const currentMonthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
   const monthTxns = txns.filter(t => {
     if (!t.date) return false;
-    const d = new Date(t.date);
+    const d = parseLocalDate(t.date);
+    if (!d) return false;
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` === selectedMonth;
   });
 
@@ -389,8 +418,33 @@ export default function Dashboard() {
 
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-sm text-slate-400 dark:text-slate-500">{getGreeting()} 👋</p>
-          <h1 className="text-xl md:text-2xl font-bold text-slate-800 dark:text-slate-100 mt-0.5">Financial Overview</h1>
+          <div className="flex items-center gap-2 flex-wrap">
+            <p className="text-sm text-slate-400 dark:text-slate-500">{getGreeting()} 👋</p>
+            <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${
+              backend === 'firebase'
+                ? 'bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300'
+                : backend === 'sheets'
+                ? 'bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300'
+                : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+            }`}>
+              {backend === 'firebase' ? '☁️ Firebase Cloud' : backend === 'sheets' ? '📊 Google Sheets' : '📱 Local Only'}
+            </span>
+          </div>
+          <div className="flex items-center gap-2 mt-0.5">
+            <h1 className="text-xl md:text-2xl font-bold text-slate-800 dark:text-slate-100">Financial Overview</h1>
+            <button
+              type="button"
+              onClick={() => loadDashboard()}
+              disabled={refreshing}
+              className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-600 text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors disabled:opacity-50"
+              title="Refresh latest data"
+              aria-label="Refresh latest data"
+            >
+              <svg className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>
+              </svg>
+            </button>
+          </div>
           <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5 hidden sm:block">
             {new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
           </p>

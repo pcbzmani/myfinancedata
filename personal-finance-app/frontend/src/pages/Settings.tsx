@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { getScriptUrl, setScriptUrl, ping, isLocalMode } from '../lib/api';
+import { getScriptUrl, setScriptUrl, ping, isLocalMode, getStorageBackend } from '../lib/api';
 import { idbTotalCount, idbImportAll, downloadBackup } from '../lib/idb';
 import ExportButtons from '../components/ExportButtons';
 import {
@@ -627,8 +627,8 @@ export default function Settings() {
   const handleTest = async () => {
     setTesting(true);
     setTestResult(null);
-    setScriptUrl(url);
-    const ok = await ping();
+    setScriptUrl(url.trim());
+    const ok = await ping(url.trim());
     setTestResult(ok ? 'ok' : 'fail');
     setTesting(false);
   };
@@ -654,14 +654,33 @@ export default function Settings() {
     setTimeout(() => setSplitNameSaved(false), 2500);
   };
 
+  const activeBackend = getStorageBackend();
+
   return (
     <div className="space-y-6 max-w-2xl">
       <div>
         <h1 className="text-2xl font-bold text-slate-800 dark:text-slate-100">Settings</h1>
         <p className="text-sm text-slate-400 dark:text-slate-500 mt-0.5">
-          {localMode ? 'Running in local mode — data saved on this device' : 'Connected to Google Sheets'}
+          {activeBackend === 'firebase'
+            ? 'Active Storage: Firebase Family Cloud (overrides Google Sheets)'
+            : activeBackend === 'sheets'
+            ? 'Active Storage: Connected to Google Sheets'
+            : 'Running in local mode — data saved on this device'}
         </p>
       </div>
+
+      {/* Warn if Firebase is overriding a configured Google Sheets URL */}
+      {activeBackend === 'firebase' && Boolean(url.trim()) && (
+        <div className="bg-amber-50 dark:bg-amber-900/20 border border-amber-300 dark:border-amber-700 rounded-2xl px-4 py-3 flex gap-3">
+          <span className="text-amber-500 text-lg flex-shrink-0">⚠️</span>
+          <div className="text-sm text-amber-900 dark:text-amber-200">
+            <p className="font-semibold mb-0.5">Firebase Cloud is overriding Google Sheets on this phone</p>
+            <p className="text-xs leading-relaxed">
+              This device is signed into <strong>Firebase Family Cloud</strong>, so it reads/writes Firestore instead of your Google Sheet. If another family member enters data directly into Google Sheets, either sign out in <strong>Family Access</strong> (so both phones use Google Sheets) or sign both phones into the same <strong>Firebase Family Workspace</strong>.
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Local mode banner */}
       {localMode && (
